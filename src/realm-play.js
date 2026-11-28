@@ -1,6 +1,6 @@
 // ================================================================ the game: rules, sound, input and the painted HUD
 function createGame(E) {
-  const { G, T, NS, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, gly, text, clear, pickable, picks, add, group, box, cylZ, M, C, U, PY, CINZEL, CINZEL_B, wispTo, restOf, WS, bump } = E;
+  const { G, T, NS, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, gly, text, clear, pickable, picks, add, group, box, cylZ, M, C, U, PY, CINZEL, CINZEL_B, wispTo, restOf, WS, bump } = E;
   const LET = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 }, SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const parseNote = (n) => { const m = /^([A-G])(#|b)?(-?\d)$/.exec(n), acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0, oct = +m[3];
     return { name: n, letter: m[1], acc, oct, step: LET[m[1]] + 7 * oct, midi: 12 * (oct + 1) + SEMI[m[1]] + acc }; };
@@ -117,7 +117,7 @@ function createGame(E) {
     st.tallies = GAMES.map(() => ({ c: 0, n: 0 })); st.skipped = GAMES.map(() => false); st.stopRes = new Array(NS).fill(null); st.stop = 0;
     st.stopMarks = Array.from({ length: NS }, () => ({ c: 0, n: 0 })); st.reach = 0;
     st.seqs = { finger: noteSeq(3), write: noteSeq(3), read: noteSeq(3), terms: termSeq(), keys: keySeq() }; st.rhythmPrev = '';
-    G.doneAt = new Array(NS).fill(-1); G.endTau = -1; G.summaryFade = 0;
+    G.doneAt = new Array(NS).fill(-1); G.endTau = -1; G.finAt = null; G.summaryFade = 0;
     resetTiles(); GAMES.forEach((_, g) => placeProps(g, g));
     WS.free = false; WS.pos.copy(restOf(0));
   }
@@ -202,7 +202,7 @@ function createGame(E) {
       at(0.5, () => wispTo(restOf(j + 1), 2.6, 2.2));
     } else if (R1.sig && R1.sig.summit) summit(); else finale();
   }
-  // the chapter's own summit moment, before the logo sequence (Enter, Space or a click skips it)
+  // the chapter's own summit moment, before the chapter's finish (Enter, Space or a click skips it)
   function summit() {
     const S = R1.sig.summit; G.mode = 'summit'; G.summitAt = G.t; st.summitDone = false; st.captionAt = G.t;
     snd.play('riser', { gain: 0.22, dur: 2.2 }); snd.gliss(['Bb3', 'D4', 'F4', 'Bb4', 'D5', 'F5', 'Bb5'], 0.18, 0.07, now() + 0.6);
@@ -211,13 +211,14 @@ function createGame(E) {
   }
   function endSummit() { if (G.mode !== 'summit' || st.summitDone) return; st.summitDone = true; G.mode = 'fly'; finale(); }
   function finale() {
-    // the eight cards carry the names of the last question's answers, as the movie's did
+    // the eight cards turn to light and fly together; where they meet, the chapter's finish ignites (finale.js)
     flyPath([[0, G.tau], [0.7, T.lift - 0.01], [1.2, T.lift]], () => {
-      G.mode = 'finale'; G.endTau = T.lift; st.endStart = G.t; launchTiles();
-      snd.play('riser', { gain: 0.28, dur: 1.2 }); snd.gust(1.6, 0.1, now() + 0.2);
-      tiles.forEach((_, j) => { const tl = tileStart(j) + T.flight - T.lift; snd.play('swish', { gain: 0.32, dur: 0.3 }, now() + tileStart(j) - T.lift); snd.play('stamp', { gain: 0.34 + 0.03 * j }, now() + tl - 0.04); snd.pluck(['Bb3', 'D4', 'F4', 'Bb4', 'D5', 'F5', 'Bb5', 'D6'][j], 0.8, 0.09, now() + tl - 0.04); });
-      snd.play('ding', { gain: 0.5, f: 'Bb5' }, now() + T.exact0 + 0.1 - T.lift); snd.play('ding', { gain: 0.35, f: 'F6' }, now() + T.exact0 + 0.1 - T.lift);
-      T.text.forEach((tt, i) => { snd.play('pop', { gain: 0.3, f: 520 + i * 90 }, now() + tt - T.lift); snd.pluck(['Bb4', 'D5', 'F5'][i], i === 2 ? 1.5 : 0.6, 0.11, now() + tt - T.lift); });
+      G.mode = 'finale'; G.endTau = T.lift; st.endStart = G.finAt = G.t; launchTiles();
+      snd.play('riser', { gain: 0.28, dur: 1.3 }); snd.gust(1.6, 0.1, now() + 0.1);
+      tiles.forEach((_, j) => { snd.play('swish', { gain: 0.2, dur: 0.3 }, now() + j * T.gap); snd.pluck(['Bb3', 'D4', 'F4', 'Bb4', 'D5', 'F5', 'Bb5', 'D6'][j], 0.5, 0.07, now() + j * T.gap + 0.1); });
+      const ti = now() + FIN.IGN; snd.play('stamp', { gain: 0.4 }, ti - 0.03); snd.play('ding', { gain: 0.4, f: 'Bb5' }, ti); snd.play('ding', { gain: 0.28, f: 'F6' }, ti);
+      FIN.sound(snd, ti);
+      [2.3, 2.6, 3.1].forEach((d, i) => { snd.play('pop', { gain: 0.24, f: 520 + i * 90 }, ti + d); snd.pluck(['Bb4', 'D5', 'F5'][i], i === 2 ? 1.5 : 0.6, 0.1, ti + d); });
     });
   }
   const tileStart = (j) => T.lift + j * T.gap;
@@ -922,14 +923,15 @@ function createGame(E) {
       return;
     }
     if (G.mode === 'summary') {
-      const a = G.summaryFade; ctx.globalAlpha = a;
-      const y0 = H * 0.635; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = `700 ${H * 0.05}px "Texturina"`; ctx.fillStyle = '#ffe2a0'; ctx.fillText(`Chapter ${CH.n} complete · ${finalPct()}% correct`, W / 2, y0);
-      ctx.font = `700 ${H * 0.026}px "Alegreya"`;
-      GAMES.forEach((g, i) => { const tl = st.tallies[i], x = W / 2 + (i - (GAMES.length - 1) / 2) * W * (GAMES.length > 5 ? 0.148 : 0.17); ctx.fillStyle = '#d8cfdf'; ctx.fillText(g.name, x, y0 + H * 0.075); ctx.fillStyle = '#F8B73C'; ctx.fillText(tl && tl.n ? pctOf(tl) + '%' : st.skipped[i] ? 'no chart yet' : 'not played', x, y0 + H * 0.115); });
-      ctx.globalAlpha = 1;
+      // under the finish's lettering: the score counts up, then each game's share, then the way back to the foot of the climb
+      const a = G.summaryFade, y0 = H * 0.765, up = K.seg(t, st.sumAt + 0.3, st.sumAt + 1.3, K.ease.out); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = H * 0.01;
+      ctx.font = `700 ${H * 0.046}px "Texturina"`; ctx.fillStyle = '#ffe2a0'; ctx.fillText(`${Math.round(finalPct() * up)}% correct`, W / 2, y0);
+      ctx.font = `700 ${H * 0.024}px "Alegreya"`;
+      GAMES.forEach((g, i) => { const tl = st.tallies[i], x = W / 2 + (i - (GAMES.length - 1) / 2) * W * (GAMES.length > 5 ? 0.148 : 0.17), e = K.seg(t, st.sumAt + 0.5 + i * 0.1, st.sumAt + 0.9 + i * 0.1, K.ease.out); ctx.globalAlpha = a * e; ctx.fillStyle = '#d8cfdf'; ctx.fillText(g.name, x, y0 + H * (0.058 + 0.01 * (1 - e))); ctx.fillStyle = FIN.accent; ctx.fillText(tl && tl.n ? pctOf(tl) + '%' : st.skipped[i] ? 'no chart yet' : 'not played', x, y0 + H * (0.092 + 0.01 * (1 - e))); });
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.globalAlpha = 1;
       if (a > 0.9) {
-        row([{ label: 'Climb again', fn: begin }], H * 0.86);
+        row([{ label: 'Climb again', fn: begin }], H * 0.932);
       }
     }
   }

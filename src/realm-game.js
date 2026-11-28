@@ -2,7 +2,7 @@
 // The world, camera path, wisp, lettering and sound are the movie's. Where the movie played each game by itself on a
 // schedule, the player now plays it: the same props on each island take clicks, drags and taps.
 {
-  const VERSION = 34; // shown top left; add one for every release to the public site
+  const VERSION = 35; // shown top left; add one for every release to the public site
   window.GAME_VERSION = VERSION;
   const TITLE = 'Band Adventures';
   const OPEN_LINE = `Chapter ${CH.n}: ${CH.title}`;
@@ -19,24 +19,13 @@
     'Quarter note', 'Whole rest', 'Half rest', 'Quarter rest', 'Sharp', 'Flat', 'Natural', 'Ledger line', 'Key signature',
     'Breath mark', 'Fermata', 'Pick-up note', 'Forte', 'Mezzo forte', 'Piano', 'Eighth note', 'Beam', 'Allegro', 'Moderato', 'Andante', 'Crescendo', 'Diminuendo',
     'Measure number', 'Tie', 'Dotted half note', 'Dotted quarter note', 'Accent', 'First ending', 'Second ending', 'D.C. al Fine', 'Slur', 'Eighth rest'];
-  const END = [
-    { x: 96, y: 90, w: 838, h: 122, c: '#F8B73C' }, { x: 96, y: 316, w: 182, h: 379, c: '#5C66DE' }, { x: 376, y: 310, w: 276, h: 75, c: '#EA5900' },
-    { x: 382, y: 473, w: 265, h: 63, c: '#FFFFFF' }, { x: 382, y: 633, w: 264, h: 61, c: '#B0B804' }, { x: 750, y: 316, w: 183, h: 379, c: '#FFFFFF' },
-    { x: 95, y: 785, w: 552, h: 149, c: '#FFFFFF' }, { x: 751, y: 787, w: 181, h: 146, c: '#AB1BAB' },
-  ];
-  const LAYOUT = (W, H) => (H > W
-    ? { size: 0.34, cy: 0.315, lines: [[0.53, 0.0406], [0.573, 0.027], [0.618, 0.0437]] }
-    : { size: 0.52, cy: 0.315, lines: [[0.69, 0.088], [0.797, 0.056], [0.897, 0.084]] });
-  const END_TEXT = ['Theta Music Band Adventures', 'try it free at', 'bandessentials.com'];
-  const TILE_TO_RECT = [1, 0, 3, 5, 6, 4, 2, 7];
-
   // Story time for the camera: each of the NS islands has a stretch (the camera drifts across it while it is played),
-  // with a flight between stretches; after the last island comes the movie's ending, on the same relative timings.
+  // with a flight between stretches; after the last island comes the chapter's finish (finale.js).
   const NG = GAMES.length, NS = 3 * NG;
   const T = { arrive: [], leave: [], flight: 1.2, gap: 0.07 };
   for (let i = 0; i < NS; i++) { T.arrive.push(3 + 4 * i); T.leave.push(6 + 4 * i); }
-  T.lift = T.leave[NS - 1]; T.dark0 = T.lift + 0.2; T.dark1 = T.lift + 1.6; T.camEnd = T.lift + 1.4; T.exact0 = T.lift + 2.2; T.exact1 = T.lift + 2.7;
-  T.text = [T.lift + 2.85, T.lift + 3.3, T.lift + 3.75]; T.end = T.lift + 6.5;
+  // the ending: the world goes dark (dark0 to dark1) as the chapter's finish begins; the summary follows near T.end
+  T.flight = 1.0; T.gap = 0.05; T.lift = T.leave[NS - 1]; T.dark0 = T.lift + 0.2; T.dark1 = T.lift + 1.3; T.camEnd = T.lift + 1.4; T.end = T.lift + 6.9;
   const tileStart = (j) => T.lift + j * T.gap;
 
   const C = {
@@ -176,7 +165,7 @@
     build(S) {
       const { THREE, K, scene, camera } = S;
       const Q = { sun: +(params.get('shadow') || 2048), sky: 1024 };
-      const TALL = S.H > S.W, FOV = TALL ? 40 : 30, tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * S.W / S.H, LOGO = LAYOUT(S.W, S.H);
+      const TALL = S.H > S.W, FOV = TALL ? 40 : 30, tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * S.W / S.H;
       const anims = [];
       // the chapter's look: the castle world is the default; a chapter with its own scenery overrides parts of it
       const SC = Object.assign({ tree: { look: TREE_LOOK, make: sceneTree }, light: { look: LIGHT_LOOK, make: sceneLight } }, SCENE_REG)[CH.scene], LOOK = SC ? SC.look : null, LIGHT = CH.scene === 'light';
@@ -780,46 +769,30 @@
         return mix(shot(NS - 1, 1), endShot, K.seg(t, T.lift, T.camEnd, K.ease.inOut));
       };
 
-      // ------------------------------------------------------------ the ending: the eight cards rise and become the picture
-      const endPos = uncyl(endShot.pos), endAim = uncyl(endShot.aim);
-      const DIST = 6.4, endCam = new THREE.PerspectiveCamera(); K.look(endCam, endPos, endAim); endCam.updateMatrixWorld();
-      const cr = new THREE.Vector3().setFromMatrixColumn(endCam.matrixWorld, 0), cu = new THREE.Vector3().setFromMatrixColumn(endCam.matrixWorld, 1), cz = new THREE.Vector3().setFromMatrixColumn(endCam.matrixWorld, 2);
-      const frameH = 2 * DIST * tanV, unit = frameH * LOGO.size / 1024, rise = (0.5 - LOGO.cy) * frameH, THIN = 0.03;
-      const qFlip = new THREE.Quaternion(), X_AXIS = new THREE.Vector3(1, 0, 0), blockMats = [];
+      // ------------------------------------------------------------ the ending: the eight cards turn to light, and the chapter's finish plays
+      const FIN = makeFinish({ THREE, K, scene, CH, aspect: S.W / S.H, tanV });
+      const DIST = 6.4;
       const tileLocal = tiles.map((tb) => ({ p: tb.position.clone(), q: tb.quaternion.clone() }));
-      tiles.forEach((tb, j) => {
-        const r = END[TILE_TO_RECT[j]];
-        const bm = std(r.c, 0, 0.9, { emissive: lightFor(r.c), emissiveIntensity: 0, fog: false }); blockMats.push(bm);
-        tb.userData.block = add(tb, new THREE.BoxGeometry(1, 1, 1), bm); tb.userData.block.visible = false; tb.userData.fly = () => {};
-      });
+      tiles.forEach((tb) => { tb.userData.fly = () => {}; });
+      const _tv = new THREE.Vector3();
       function launchTiles() {
+        // where each card is in the picture now (in the finish's stage units), so its light starts from the card itself
+        camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+        FIN.launch(tiles.map((tb) => { tb.getWorldPosition(_tv).applyMatrix4(camera.matrixWorldInverse); return [_tv.x / (-_tv.z * tanV), _tv.y / (-_tv.z * tanV)]; }));
         tiles.forEach((tb, j) => {
-          const r = END[TILE_TO_RECT[j]], block = tb.userData.block;
-          tb.visible = true; scene.attach(tb);
-          const home = { p: tb.position.clone(), q: tb.quaternion.clone() };
-          const goal = { p: new THREE.Vector3().fromArray(endPos).addScaledVector(cz, -DIST - THIN / 2).addScaledVector(cr, (r.x + r.w / 2 - 512) * unit).addScaledVector(cu, (512 - r.y - r.h / 2) * unit + rise), q: endCam.quaternion.clone() };
-          const n = new THREE.Vector3(0, 0, 1).applyQuaternion(home.q);
-          tb.userData.fly = (t) => {
-            const t0 = tileStart(j), e = t < 0 ? 0 : K.seg(t, t0, t0 + T.flight, K.ease.inOut), w = Math.sin(e * Math.PI);
-            tb.position.copy(home.p).lerp(goal.p, e).addScaledVector(n, 0.5 * w).addScaledVector(cu, 0.35 * w);
-            tb.quaternion.copy(home.q).slerp(goal.q, e).multiply(qFlip.setFromAxisAngle(X_AXIS, e * Math.PI * 2));
-            const turned = e > 0.25, land = 1 + 0.07 * (t < 0 ? 0 : bump(t, t0 + T.flight - 0.04, 0.3));
-            tb.userData.body.visible = tb.userData.label.visible = tb.userData.plate.visible = !turned; block.visible = turned;
-            const k = t < 0 ? 0 : K.seg(t, t0 + T.flight * 0.25, t0 + T.flight, K.ease.inOut);
-            block.scale.set(K.lerp(tb.userData.w, r.w * unit, k) * land, K.lerp(tb.userData.h, r.h * unit, k) * land, K.lerp(0.045, THIN, k));
-          };
+          const p0 = tileLocal[j].p;
+          tb.userData.fly = (t) => { const e = t < 0 ? 0 : K.seg(t, tileStart(j), tileStart(j) + 0.3, K.ease.in); tb.position.copy(p0); tb.position.z += 0.3 * e; tb.scale.setScalar(Math.max(1e-3, 1 - e)); tb.visible = e < 1; };
         });
       }
       function resetTiles() {
-        tiles.forEach((tb, j) => { tb.visible = true; R5.deck.add(tb); tb.position.copy(tileLocal[j].p); tb.quaternion.copy(tileLocal[j].q); tb.userData.fly = () => {}; tb.userData.block.visible = false; tb.userData.body.visible = tb.userData.label.visible = tb.userData.plate.visible = true; });
+        tiles.forEach((tb, j) => { tb.visible = true; tb.scale.setScalar(1); tb.position.copy(tileLocal[j].p); tb.quaternion.copy(tileLocal[j].q); tb.userData.fly = () => {}; });
       }
 
       // ================================================================ the game
       const R = S.R, BASE = { vignette: R.vignette, grain: R.grain, bloom: R.bloom, ca: R.ca, sun: sun.intensity, key: key.intensity, hemi: hemi.intensity, env: scene.environmentIntensity };
-      const GAME = createGame({ G, T, NS, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, text, label, clear, pickable, picks, add, group, box, cylZ, gly, M, C, U, PY, DAIS, CINZEL, CINZEL_B, wispTo, restOf, WS, bump, LET });
+      const GAME = createGame({ G, T, NS, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, text, label, clear, pickable, picks, add, group, box, cylZ, gly, M, C, U, PY, DAIS, CINZEL, CINZEL_B, wispTo, restOf, WS, bump, LET });
       window.GAME = GAME;
       const _s = new THREE.Vector3(), Y_AXIS = new THREE.Vector3(0, 1, 0);
-      let endPic = null;
       return {
         update(t) {
           G.t = t;
@@ -831,13 +804,13 @@
           for (const m of glows) { const u = m.userData; m.emissiveIntensity = K.lerp(u.rest, u.base, u.g) * day; }
           for (const m of lumText) m.emissiveIntensity = m.userData.glow * day;
           for (const m of basics) { m.color.copy(m.userData.c0).multiplyScalar(day); if (m.transparent && m.blending === THREE.NormalBlending) m.opacity = m.userData.o0 * day; }
-          for (const m of blockMats) m.emissiveIntensity = dark;
           sun.intensity = BASE.sun * day; hemi.intensity = BASE.hemi * day; scene.environmentIntensity = BASE.env * day; scene.fog.color.copy(FOG).multiplyScalar(day);
           wLight.intensity = 1.2 * day; wisp.visible = day > 0.02;
-          R.vignette = BASE.vignette * day; R.grain = BASE.grain * day; R.bloom = BASE.bloom * day; R.ca = BASE.ca * day;
+          // the finish is made of light: it keeps the bloom, a little vignette and the grain
+          R.vignette = K.lerp(0.22, BASE.vignette, day); R.grain = BASE.grain * (0.5 + 0.5 * day); R.bloom = K.lerp(0.62, BASE.bloom, day); R.ca = BASE.ca * day;
           const tau = et >= 0 ? et : G.tau;
           const c = camAt(tau); let pos = uncyl(c.pos), aim = uncyl(c.aim), sw = 0;
-          // a chapter's summit: blend out to its own camera, and back again before the logo sequence
+          // a chapter's summit: blend out to its own camera, and back again before the finish
           const SM = SIG.summit;
           if (G.mode === 'summit' && SM) {
             const u = K.clamp((t - G.summitAt) / SM.dur); sw = K.ease.inOut(K.seg(u, 0, 0.16)) * (1 - K.ease.inOut(K.seg(u, 0.88, 1)));
@@ -846,6 +819,7 @@
             if (SM.update) SM.update(K.clamp((u - 0.04) / 0.86), pos, t);
           }
           K.look(camera, pos, aim, FOV);
+          FIN.update(et >= 0 && G.finAt != null ? t - G.finAt : -1, camera);
           const wide = 1 - K.seg(tau, 0.6, T.arrive[0] - 0.3, K.ease.inOut);
           const fa = { a: c.aim.a, y: c.aim.y + (TALL ? 1.45 : 0), r: c.aim.r + 0.15 }, fp = uncyl(fa);
           K.focus(camera, DIST, 0);   // a pinhole lens: near and far are always both in focus
@@ -855,23 +829,7 @@
         },
         overlay(ctx, t, W, H) {
           ctx.fillStyle = 'rgba(0, 0, 0, 0.01)'; ctx.fillRect(0, 0, 2, 2);
-          const L = LAYOUT(W, H), et = G.endTau;
-          const a = et < 0 ? 0 : K.seg(et, T.exact0, T.exact1, K.ease.inOut);
-          if (a > 0) {
-            if (!endPic || endPic.width !== W || endPic.height !== H) {
-              endPic = document.createElement('canvas'); endPic.width = W; endPic.height = H;
-              const c2 = endPic.getContext('2d'), s = H * L.size / 1024, x0 = W / 2 - 512 * s, y0 = H * L.cy - 512 * s;
-              c2.fillStyle = '#000000'; c2.fillRect(0, 0, W, H);
-              for (const r of END) { c2.fillStyle = r.c; c2.fillRect(x0 + r.x * s, y0 + r.y * s, r.w * s, r.h * s); }
-            }
-            ctx.globalAlpha = a; ctx.drawImage(endPic, 0, 0);
-            [[700, '#FFFFFF'], [500, '#FFFFFF'], [700, '#F8B73C']].forEach(([weight, colour], i) => {
-              const [y, size] = L.lines[i], e = K.seg(et, T.text[i], T.text[i] + 0.4, K.ease.out); if (e <= 0) return;
-              ctx.globalAlpha = e * (1 - G.summaryFade); ctx.font = `${weight} ${H * size}px "Oswald"`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = colour;
-              ctx.fillText(END_TEXT[i], W / 2, H * (y + 0.02 * (1 - e)));
-            });
-            ctx.globalAlpha = 1;
-          }
+          if (G.endTau >= 0 && G.finAt != null) FIN.overlay(ctx, t - G.finAt, W, H, G.summaryFade);
           GAME.drawHud(ctx, t, W, H, { TITLE, OPEN_LINE, VERSION });
         },
       };

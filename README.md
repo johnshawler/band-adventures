@@ -29,7 +29,7 @@ The release number shows in the top-left corner of the game (v7 and up). It is t
 
 Results are percentages: each game's percentage covers its three exercises, and the final result is the average of the games (five, or six from Chapter 7 when Key Signatures joins). Every note the game plays is at concert pitch for the chosen instrument, so it sits in the B-flat of the music.
 
-Play it at https://johnshawler.github.io/band-essentials-realm/
+Play it at https://johnshawler.github.io/band-essentials-realm/ or https://johnshawler.com/band/ (the Cloudflare Worker in `deploy/johnshawler-com/` serves the same GitHub Pages build there, so a push shows up on both within a minute; redeploy the Worker only when its own code changes, with `npx wrangler deploy` in that folder)
 
 ## How it is built
 

@@ -11,3 +11,8 @@ chapters = s('chapters.js').replace('/*UNITS_DATA*/[]', s('units-data.json').str
 page = head + s('realm-head.html') + s('kits.js') + chapters + '\n' + ''.join(s(f) + '\n' for f in sorted(os.listdir(os.path.join(d, 'src'))) if f.startswith('scene-') and f.endswith('.js')) + s('finale.js') + '\n' + s('realm-game.js') + '\n' + s('realm-play.js') + '\n' + s('realm-map.js') + '\n' + s('realm-tail.js') + '\n</body>\n</html>\n'
 open(os.path.join(d, 'index.html'), 'w', encoding='utf-8').write(page)
 print('wrote index.html', len(page), 'bytes')
+# the test page (johnshawler.com/band/test/): the same game plus the development controls, with its own saved progress
+test = page.replace('be-realm-l1', 'be-realm-test').replace('\n</body>', '\n' + s('dev-students.html') + '</body>')
+os.makedirs(os.path.join(d, 'test'), exist_ok=True)
+open(os.path.join(d, 'test', 'index.html'), 'w', encoding='utf-8').write(test)
+print('wrote test/index.html', len(test), 'bytes')

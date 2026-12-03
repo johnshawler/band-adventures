@@ -1,0 +1,46 @@
+<!-- Development controls for the test page only (test/index.html): choose which dummy student to test as. Not a login. -->
+<style>
+.dev { border-style: dashed; }
+.dev output { color: var(--muted); font-size: 14px; }
+.dev output.bad { color: #ffb4a2; }
+.stage, .bar { width: min(100%, calc((100vh - 142px) * 16 / 9)); }
+</style>
+<script>
+// The backend. Change its address here and nowhere else. studentId is the chosen student's id (null until one is chosen):
+// send it with future requests, for example fetch(BACKEND.url + 'progress.php?user=' + BACKEND.studentId).
+window.BACKEND = { url: 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/api/', studentId: null };
+
+(() => {
+  const KEY = 'be-test-student', bar = document.createElement('div');
+  bar.className = 'bar dev';
+  bar.innerHTML = '<label for="student">Test student <select id="student" disabled></select></label><output for="student"></output>';
+  document.querySelector('.page').append(bar);
+  const sel = bar.querySelector('select'), out = bar.querySelector('output');
+  const option = (value, text) => sel.add(new Option(text, value));
+  const say = (text, bad) => { out.textContent = text; out.classList.toggle('bad', !!bad); };
+  const choose = (id) => { BACKEND.studentId = id; say(id == null ? '' : `Testing as student id ${id}`); };
+  option('', 'Loading…');
+
+  // The sandbox sends its Access-Control-Allow-Origin header twice, which browsers refuse. Until that is fixed there, a
+  // blocked request is tried again through johnshawler.com/band/test/relay, which passes on this one list and nothing else.
+  const get = (url) => fetch(url).catch(() => fetch('relay?url=' + encodeURIComponent(url)));
+
+  get(BACKEND.url + 'users.php').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((users) => {
+    const students = users.filter((u) => u.role === 'student');
+    sel.replaceChildren();
+    if (!students.length) { option('', 'None'); say('The backend answered, but it has no students to choose from.', true); return; }
+    option('', 'Choose…'); students.forEach((u) => option(u.id, u.name)); sel.disabled = false;
+    // changing chapter reloads the page, so the choice is remembered in this browser
+    let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
+    const find = (id) => students.find((u) => String(u.id) === id), was = find(saved);
+    if (was) { sel.value = was.id; choose(was.id); }
+    sel.addEventListener('change', () => {
+      const u = find(sel.value); choose(u ? u.id : null);
+      try { u ? localStorage.setItem(KEY, u.id) : localStorage.removeItem(KEY); } catch (e) {}
+    });
+  }).catch((err) => {
+    console.error('Test students:', err); sel.replaceChildren(); option('', 'Unavailable');
+    say(`Could not load the students from ${new URL(BACKEND.url).host}. Check that the backend is running, then reload this page.`, true);
+  });
+})();
+</script>

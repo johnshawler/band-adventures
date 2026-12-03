@@ -11,12 +11,12 @@ export default {
     if (url.pathname === '/band') return Response.redirect(url.origin + '/band/' + url.search, 301);
     if (request.method !== 'GET' && request.method !== 'HEAD') return plain(405, 'Method not allowed', { allow: 'GET, HEAD' });
     if (url.pathname !== '/band/' && url.pathname !== '/band/index.html') return plain(404, 'Not found');
-    const ask = new Headers(), have = request.headers.get('if-none-match');
-    if (have) ask.set('if-none-match', have);
+    const ask = new Headers(), since = request.headers.get('if-modified-since');
+    if (since) ask.set('if-modified-since', since);
     const upstream = await fetch(UPSTREAM, { headers: ask });
     if (upstream.status !== 200 && upstream.status !== 304) return plain(502, 'Band Adventures is not available right now.');
     const headers = new Headers({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
-    const etag = upstream.headers.get('etag'); if (etag) headers.set('etag', etag);
+    const made = upstream.headers.get('last-modified'); if (made) headers.set('last-modified', made);
     return new Response(upstream.status === 304 || request.method === 'HEAD' ? null : upstream.body, { status: upstream.status, headers });
   },
 };

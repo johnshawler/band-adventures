@@ -29,7 +29,7 @@ The release number shows in the top-left corner of the game (v7 and up). It is t
 
 Results are percentages: each game's percentage covers its three exercises, and the final result is the average of the games (five, or six from Chapter 7 when Key Signatures joins). Every note the game plays is at concert pitch for the chosen instrument, so it sits in the B-flat of the music.
 
-Play it at https://johnshawler.github.io/band-essentials-realm/ or https://johnshawler.com/band/ (the Cloudflare Worker in `deploy/johnshawler-com/` serves the same GitHub Pages build there, so a push shows up on both within a minute; redeploy the Worker only when its own code changes, with `npx wrangler deploy` in that folder)
+Play it at https://johnshawler.github.io/band-essentials-realm/ or https://johnshawler.com/band/
 
 ## How it is built
 
@@ -43,5 +43,7 @@ Play it at https://johnshawler.github.io/band-essentials-realm/ or https://johns
   - `realm-tail.js`: the render loop and controls
   - `level1-data.json`: each instrument's Level 1 notes and fingerings
 - After editing anything in `src/`, run `python3 build.py` to rebuild `index.html`.
+- To release, run `python3 release.py "What changed for the player"`. It adds one to `VERSION`, rebuilds, commits, pushes, and waits until both addresses serve the new version.
+- johnshawler.com/band/ is the Cloudflare Worker in `deploy/johnshawler-com/`. It passes through the GitHub Pages build, so releases need no redeploy; run `npx wrangler deploy` in that folder only when the Worker's own code changes.
 
 URL options: `?size=1920x1080` renders at a higher resolution (default 1280x720); `?shadow=4096` uses a sharper shadow map.

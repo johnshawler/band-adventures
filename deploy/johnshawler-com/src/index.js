@@ -3,7 +3,7 @@
 // "not modified" answer when they already have the current release. The game is one self-contained page; ?ch=<n> and
 // the other options are read by the page itself. /band redirects to /band/.
 // /band/test/ is the test page (test/index.html), kept out of search engines.
-const UPSTREAM = 'https://johnshawler.github.io/band-essentials-realm/';
+const UPSTREAM = 'https://johnshawler.github.io/band-adventures/';
 const PAGES = { '/band/': '', '/band/index.html': '', '/band/test/': 'test/', '/band/test/index.html': 'test/' };
 // The test backend's users list, passed on for the test page while the sandbox sends a header browsers refuse (see
 // src/dev-students.html). Only this exact address, only reading, and nothing of the visitor's request is sent along.

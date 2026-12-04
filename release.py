@@ -10,7 +10,7 @@ import os, re, subprocess, sys, tempfile, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.join(HERE, 'src', 'realm-game.js')
-LIVE = ['https://johnshawler.github.io/band-essentials-realm/', 'https://johnshawler.com/band/']
+LIVE = ['https://johnshawler.github.io/band-adventures/', 'https://johnshawler.com/band/']
 VERSION = re.compile(r'const VERSION = (\d+);')
 
 

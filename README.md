@@ -45,5 +45,6 @@ Play it at https://johnshawler.github.io/band-adventures/ or https://johnshawler
 - After editing anything in `src/`, run `python3 build.py` to rebuild `index.html`.
 - To release, run `python3 release.py "What changed for the player"`. It adds one to `VERSION`, rebuilds, commits, pushes, and waits until both addresses serve the new version.
 - johnshawler.com/band/ is the Cloudflare Worker in `deploy/johnshawler-com/`. It passes through the GitHub Pages build, so releases need no redeploy; run `npx wrangler deploy` in that folder only when the Worker's own code changes.
+- Backend work happens on the `test` branch and shows at https://johnshawler.com/band/test/. Publish it with `python3 publish-test.py "What changed"`. Merge `test` into `main`, then release, to bring it to the real game.
 
 URL options: `?size=1920x1080` renders at a higher resolution (default 1280x720); `?shadow=4096` uses a sharper shadow map.

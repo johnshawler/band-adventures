@@ -23,9 +23,9 @@ def read(path):
         return f.read()
 
 
-def build():
-    subprocess.run([sys.executable, os.path.join(HERE, 'build.py')], check=True)
-    script = re.search(r'<script type="module">([\s\S]*)</script>', read(os.path.join(HERE, 'index.html'))).group(1)
+def build(page='index.html', *args):
+    subprocess.run([sys.executable, os.path.join(HERE, 'build.py'), *args], check=True)
+    script = re.search(r'<script type="module">([\s\S]*?)\n</script>', read(os.path.join(HERE, page))).group(1)
     with tempfile.NamedTemporaryFile('w', suffix='.mjs', encoding='utf-8') as f:
         f.write(script); f.flush()
         subprocess.run(['node', '--check', f.name], check=True)

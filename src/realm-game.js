@@ -7,13 +7,13 @@
   const TITLE = 'Band Adventures';
   const OPEN_LINE = `Chapter ${CH.n}: ${CH.title}`;
   const GAMES = [
-    { name: 'Read Rhythms', line: 'Tap and count rhythms in time', rounds: 3 },
-    { name: 'Fingering Trainer', line: 'Interactive fingering chart exercises for all instruments', rounds: 5 },
-    { name: 'Write Notes', line: 'Drag notes to the correct spot on the staff', rounds: 5 },
-    { name: 'Read Notes', line: 'Instantly identify written notes', rounds: 6 },
-    { name: 'Terms & Symbols', line: 'Master musical vocabulary and symbols', rounds: 6 },
+    { key: 'read-rhythms', name: 'Read Rhythms', line: 'Tap and count rhythms in time', rounds: 3 },
+    { key: 'fingering', name: 'Fingering Trainer', line: 'Interactive fingering chart exercises for all instruments', rounds: 5 },
+    { key: 'write-notes', name: 'Write Notes', line: 'Drag notes to the correct spot on the staff', rounds: 5 },
+    { key: 'read-notes', name: 'Read Notes', line: 'Instantly identify written notes', rounds: 6 },
+    { key: 'terms', name: 'Terms & Symbols', line: 'Master musical vocabulary and symbols', rounds: 6 },
     // from Unit 7 a sixth game joins, so those climbs have 18 islands
-    ...(CH.keys ? [{ name: 'Key Signatures', line: 'Open the gate with the key that matches the signature', rounds: 3 }] : []),
+    ...(CH.keys ? [{ key: 'key-signatures', name: 'Key Signatures', line: 'Open the gate with the key that matches the signature', rounds: 3 }] : []),
   ];
   const TERMS = ['Treble clef', 'Bass clef', 'Staff', 'Bar line', 'Double bar line', 'Measure', 'Repeat sign', 'Time signature', 'Whole note', 'Half note',
     'Quarter note', 'Whole rest', 'Half rest', 'Quarter rest', 'Sharp', 'Flat', 'Natural', 'Ledger line', 'Key signature',
@@ -21,7 +21,7 @@
     'Measure number', 'Tie', 'Dotted half note', 'Dotted quarter note', 'Accent', 'First ending', 'Second ending', 'D.C. al Fine', 'Slur', 'Eighth rest'];
   // Story time for the camera: each of the NS islands has a stretch (the camera drifts across it while it is played),
   // with a flight between stretches; after the last island comes the chapter's finish (finale.js).
-  const NG = GAMES.length, NS = 3 * NG;
+  const NG = GAMES.length, PLAN = await stagePlan(NG), NS = PLAN.count;
   const T = { arrive: [], leave: [], flight: 1.2, gap: 0.07 };
   for (let i = 0; i < NS; i++) { T.arrive.push(3 + 4 * i); T.leave.push(6 + 4 * i); }
   // the ending: the world goes dark (dark0 to dark1) as the chapter's finish begins; the summary follows near T.end
@@ -790,7 +790,7 @@
 
       // ================================================================ the game
       const R = S.R, BASE = { vignette: R.vignette, grain: R.grain, bloom: R.bloom, ca: R.ca, sun: sun.intensity, key: key.intensity, hemi: hemi.intensity, env: scene.environmentIntensity };
-      const GAME = createGame({ G, T, NS, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, text, label, clear, pickable, picks, add, group, box, cylZ, gly, M, C, U, PY, DAIS, CINZEL, CINZEL_B, wispTo, restOf, WS, bump, LET });
+      const GAME = createGame({ G, T, NS, PLAN, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, text, label, clear, pickable, picks, add, group, box, cylZ, gly, M, C, U, PY, DAIS, CINZEL, CINZEL_B, wispTo, restOf, WS, bump, LET });
       window.GAME = GAME;
       const _s = new THREE.Vector3(), Y_AXIS = new THREE.Vector3(0, 1, 0);
       return {

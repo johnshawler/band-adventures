@@ -1,6 +1,6 @@
 // ================================================================ the game: rules, sound, input and the painted HUD
 function createGame(E) {
-  const { G, T, NS, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, gly, text, clear, pickable, picks, add, group, box, cylZ, M, C, U, PY, CINZEL, CINZEL_B, wispTo, restOf, WS, bump } = E;
+  const { G, T, NS, PLAN, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, gly, text, clear, pickable, picks, add, group, box, cylZ, M, C, U, PY, CINZEL, CINZEL_B, wispTo, restOf, WS, bump } = E;
   const LET = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 }, SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const parseNote = (n) => { const m = /^([A-G])(#|b)?(-?\d)$/.exec(n), acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0, oct = +m[3];
     return { name: n, letter: m[1], acc, oct, step: LET[m[1]] + 7 * oct, midi: 12 * (oct + 1) + SEMI[m[1]] + acc }; };
@@ -106,6 +106,15 @@ function createGame(E) {
   function flyTo(from, to, dur, then) { flyPath([[0, from], [dur, to]], then); }
   function flyPath(keys, then) { G.mode = 'fly'; st.fly = { keys, t0: G.t, then }; }
   const NG = GAMES.length, gameOf = (j) => j % NG, lapOf = (j) => Math.floor(j / NG);
+  const ROUNDS = Math.ceil(NS / NG), roundsOf = (g) => Math.ceil((NS - g) / NG);   // a short last round leaves some games one fewer
+  const STAGES = window.STAGES = isl.map((_, j) => ({ id: `ch${CH.n}-${GAMES[gameOf(j)].key}-${lapOf(j) + 1}`, chapter: CH.n, game: GAMES[gameOf(j)].name, round: lapOf(j) + 1, number: j + 1, count: NS }));
+  const tell = (name, detail) => dispatchEvent(new CustomEvent(name, { detail }));
+  const playing = (j) => { window.STAGE = j == null ? null : STAGES[j]; tell('stagechange', window.STAGE); };
+  let startAt = Math.max(0, STAGES.findIndex((x) => x.id === PLAN.start));
+  if (PLAN.start && STAGES[startAt].id !== PLAN.start) console.warn(`No stage ${PLAN.start} in this climb; starting at the first.`);
+  window.STAGE = null; tell('stages', STAGES);
+  // one exercise per round for each game, made three at a time (two new, one review)
+  const perRound = (make) => { let out = make(); while (out.length && out.length < ROUNDS) out = out.concat(make()); return out.slice(0, ROUNDS); };
   // the chapter's scenery listens to the game through these hooks (see SIG in realm-game.js)
   const sig = (name, ...a) => R1.sig && typeof R1.sig[name] === 'function' && R1.sig[name](...a);
   // the chapter's terms as indices into TERMS: the ones this unit adds, and earlier units' for review
@@ -116,7 +125,7 @@ function createGame(E) {
     st.events = []; st.fly = null; st.sub = null; say('');
     st.tallies = GAMES.map(() => ({ c: 0, n: 0 })); st.skipped = GAMES.map(() => false); st.stopRes = new Array(NS).fill(null); st.stop = 0;
     st.stopMarks = Array.from({ length: NS }, () => ({ c: 0, n: 0 })); st.reach = 0;
-    st.seqs = { finger: noteSeq(3), write: noteSeq(3), read: noteSeq(3), terms: termSeq(), keys: keySeq() }; st.rhythmPrev = '';
+    st.seqs = { finger: perRound(() => noteSeq(3)), write: perRound(() => noteSeq(3)), read: perRound(() => noteSeq(3)), terms: perRound(termSeq), keys: perRound(keySeq) }; st.rhythmPrev = '';
     G.doneAt = new Array(NS).fill(-1); G.endTau = -1; G.finAt = null; G.summaryFade = 0;
     resetTiles(); GAMES.forEach((_, g) => placeProps(g, g));
     WS.free = false; WS.pos.copy(restOf(0));
@@ -124,7 +133,9 @@ function createGame(E) {
   function begin() {
     audio(); snd.gliss(['Bb3', 'D4', 'F4', 'Bb4', 'C5', 'D5', 'F5', 'Bb5'], 0.2, 0.08); snd.play('sparkle', { gain: 0.25 }, now() + 1.6); snd.gust(2.6, 0.1);
     resetJourney();
-    flyTo(0.3, hold(0), 2.9, () => startStop(0));
+    const k = startAt; startAt = 0;      // a chosen starting stage counts once; climbing again starts at the foot
+    if (k) { for (let i = 0; i < k; i++) histAt(i); propsNear(k); wispTo(restOf(k), 3, 0.15); }
+    flyTo(0.3, hold(k), 2.9 + 0.1 * k, () => startStop(k));
   }
   // clear a game's last result off its props before they appear on the next island
   function tidy(g) {
@@ -135,10 +146,12 @@ function createGame(E) {
     if (g === 5) { clear(R6.dyn); R6.keys.forEach((kg) => { const u = kg.userData; u.turnAt = -9; tintTo(u.tagMat, C.lit); set(u.tagMat, 0); }); set(R6.panelM, 0); }
     if (g === 4) { clear(R5.dyn); R5.hlMats = []; tiles.forEach((tb) => { tintTo(tb.userData.mat, C.lit); set(tb.userData.mat, 0); }); }
   }
+  // each game's props go to the island where it is played next from island k
+  const propsNear = (k) => { const s0 = Math.max(0, k - 1); GAMES.forEach((_, g) => { tidy(g); let i = s0 + (((g - s0) % NG) + NG) % NG; if (i >= NS) i -= NG; placeProps(g, i); }); };
   function startStop(j) {
     const g = gameOf(j);
     G.mode = 'play'; G.island = j; G.tau = hold(j); st.stop = j; st.q = lapOf(j); st.captionAt = G.t; say('');
-    st.reach = Math.max(st.reach, j); histAt(j);
+    st.reach = Math.max(st.reach, j); histAt(j); playing(j);
     // the game two islands back is out of sight now: carry its props up to its next island
     if (j >= 2 && j - 2 + NG < NS) { tidy(gameOf(j - 2)); placeProps(gameOf(j - 2), j - 2 + NG); }
     wispTo(restOf(j), 0.6, 0.2); sig('onStop', j);
@@ -155,7 +168,7 @@ function createGame(E) {
     const dur = Math.min(3.6, 1.5 + 0.2 * Math.abs(k - from));
     snd.gust(dur, 0.1); snd.gliss(k < from ? ['G5', 'F5', 'D5', 'C5', 'Bb4', 'G4', 'F4'] : ['F4', 'G4', 'Bb4', 'C5', 'D5', 'F5', 'G5'], 0.085, 0.07, now() + 0.2);
     // halfway, out of sight of both islands, each game's props move to the island where it is played next from k
-    at(dur / 2, () => { const s0 = Math.max(0, k - 1); GAMES.forEach((_, g) => { tidy(g); let i = s0 + (((g - s0) % NG) + NG) % NG; if (i >= NS) i -= NG; placeProps(g, i); }); });
+    at(dur / 2, () => propsNear(k));
     flyTo(G.tau, hold(k), dur, () => startStop(k));
     wispTo(restOf(k), dur * 0.85, 0.15);
     return true;
@@ -223,7 +236,7 @@ function createGame(E) {
   }
   const tileStart = (j) => T.lift + j * T.gap;
   function toTitle() {
-    resetJourney(); G.mode = 'title'; G.tau = 0.3;
+    resetJourney(); playing(null); G.mode = 'title'; G.tau = 0.3;
   }
 
   // ---------------------------------------------------------------- 1. Read Rhythms
@@ -893,10 +906,10 @@ function createGame(E) {
       ctx.font = `700 ${H * 0.03}px "Texturina"`; const sw = ctx.measureText('Correct 100%').width + H * 0.05;
       scroll(H * 0.04, H * 0.03, sw, H * 0.06, '#3a2070', '#e8c060'); ctx.fillStyle = '#ffe2a0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Correct ' + (st.tallies.some((t) => t.n) ? finalPct() + '%' : '–'), H * 0.06, H * 0.062);
       {
-        // one dot per island, a row for each climb of the games (three rows, one column per game), sized for a fingertip;
+        // one dot per island, a row for each climb of the games (one column per game), sized for a fingertip;
         // any island already reached can be touched to go back to it
         const SP = H * 0.068, R0 = H * 0.02, gx = H * 0.075, gy = H * 0.14;
-        ctx.fillStyle = 'rgba(26,14,52,0.45)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(gx - SP * 0.5, gy - SP * 0.5, SP * NG, SP * 3, SP * 0.3); else ctx.rect(gx - SP * 0.5, gy - SP * 0.5, SP * NG, SP * 3); ctx.fill();
+        ctx.fillStyle = 'rgba(26,14,52,0.45)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(gx - SP * 0.5, gy - SP * 0.5, SP * NG, SP * ROUNDS, SP * 0.3); else ctx.rect(gx - SP * 0.5, gy - SP * 0.5, SP * NG, SP * ROUNDS); ctx.fill();
         for (let k = 0; k < NS; k++) {
           const r = k === st.stop && st.sub && st.sub.kind !== 'done' ? null : st.stopRes[k], x = gx + gameOf(k) * SP, y = gy + lapOf(k) * SP, go = canJump(k), idx = st.btns.length, hov = go && st.hover === idx;
           ctx.beginPath(); ctx.arc(x, y, R0 * (hov ? 1.25 : 1), 0, 7); ctx.fillStyle = r === true ? C.good : r === false ? C.bad : k === st.stop ? '#ffe2a0' : k <= st.reach ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.22)'; ctx.fill();
@@ -905,7 +918,7 @@ function createGame(E) {
         }
         // island caption on arrival, then the game's own words at the bottom
         const ca = Math.min(K.seg(t, st.captionAt, st.captionAt + 0.3), 1 - K.seg(t, st.captionAt + 2.4, st.captionAt + 2.7));
-        strip(`${GAMES[gameOf(G.island)].line} · ${lapOf(G.island) + 1} of 3`, null, ca);
+        strip(`${GAMES[gameOf(G.island)].line} · ${lapOf(G.island) + 1} of ${roundsOf(gameOf(G.island))}`, null, ca);
         if (ca <= 0 && st.msg) ribbon(st.msg, H * 0.93, H * 0.03, W * 0.7, st.msgKind);
         const s = st.sub, col = (list) => list.forEach((b, k) => row([b], H * (0.07 + k * 0.08), W * 0.895));
         if (s && s.kind === 'rhythm') {

@@ -118,7 +118,7 @@ function sceneClock(X) {
     for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2, m = add(g, ICO, cloudM, Math.sin(a) * 50, 110 + 30 * K.hash(k, 2), Math.cos(a) * 50, { cast: false }); m.scale.set(40, 16, 34); }
     const flash = new THREE.PointLight('#b8c8ff', 0, 400, 1); flash.position.set(0, 120, 60); g.add(flash);
     const fm = kit.glowMat('#cfd8ff', 0); const bolt = add(g, new THREE.BoxGeometry(2, 80, 2), fm, 10, 70, 30, { cast: false }); bolt.rotation.z = 0.2;
-    anims.push((t) => { const p = Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 7.3) - 0.85) * 6.6; flash.intensity = p * 4000; fm.color.setRGB(0.8, 0.85, 1).multiplyScalar(p * 3); bolt.visible = p > 0.05; });
+    anims.push((t) => { const p = getG().still ? 0 : Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 7.3) - 0.85) * 6.6; flash.intensity = p * 4000; fm.color.setRGB(0.8, 0.85, 1).multiplyScalar(p * 3); bolt.visible = p > 0.05; });
   }
 
   // the islands' own decorations and the props' small details

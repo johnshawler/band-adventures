@@ -54,7 +54,7 @@ if (!MAP) try {
     document.addEventListener('fullscreenchange', syncFs); document.addEventListener('webkitfullscreenchange', syncFs);
   }
 
-  let live = +(params.get('live') || 2), slow = 0;
+  let live = +(params.get('live') || 2), slow = 0, last = 0, late = 0;
   const t0 = performance.now();
   const loop = () => {
     const t = (performance.now() - t0) / 1000;
@@ -62,6 +62,9 @@ if (!MAP) try {
     const a = performance.now(); S.seek(t, live);
     // a machine that cannot keep up gets fewer sub-renders per frame
     if (performance.now() - a > 40) { if (++slow > 10 && live > 1) { live--; slow = 0; } } else slow = Math.max(0, slow - 1);
+    // Read Rhythms needs a quick picture: under about 35 frames a second there, it goes without edge smoothing and bloom
+    if (S.moving && !S.lean) { if (a - last > 28) { if (++late > 20) S.lean = true; } else late = Math.max(0, late - 1); }
+    last = a;
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -69,7 +72,7 @@ if (!MAP) try {
   const at = (e) => { const r = canvas.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; return [u * S.W, v * S.H, new THREE.Vector2(u * 2 - 1, -(v * 2 - 1))]; };
   // a quick sideways swipe with a finger: to the right goes back an island, to the left forward again (up to the furthest reached)
   let sw = null;
-  canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch (err) {} sw = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; GAME.pointer('down', ...at(e)); });
+  canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch (err) {} sw = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; GAME.pointer('down', ...at(e), e.timeStamp); });
   const swiped = (e) => {
     if (!sw) return false; const dx = e.clientX - sw.x, dy = e.clientY - sw.y, dt = performance.now() - sw.t, w = canvas.getBoundingClientRect().width; sw = null;
     return Math.abs(dx) > Math.max(60, w * 0.1) && Math.abs(dy) < Math.abs(dx) * 0.5 && dt < 800 && GAME.swipe(dx > 0 ? -1 : 1);

@@ -2,7 +2,7 @@
 // The world, camera path, wisp, lettering and sound are the movie's. Where the movie played each game by itself on a
 // schedule, the player now plays it: the same props on each island take clicks, drags and taps.
 {
-  const VERSION = 35; // shown top left; add one for every release to the public site
+  const VERSION = 36; // shown top left; add one for every release to the public site
   window.GAME_VERSION = VERSION;
   const TITLE = 'Band Adventures';
   const OPEN_LINE = `Chapter ${CH.n}: ${CH.title}`;
@@ -421,6 +421,7 @@
         const stones = SX.map((x, k) => { const s = group(g, x, DAIS + 0.26, 0.82); const body = add(s, STONE, M.stoneLight); pickable(body, { kind: 'countin' }); text(s, String(k + 1), 0, 0.0, 0.195, { height: 0.26, face: CINZEL_B }); const m = glowing('#5a2a1c', 0.6, { rough: 0.3, tint: 0.95, facet: true }); add(s, OCTA, m, 0, 0.4, 0, { cast: false }).scale.set(0.085, 0.12, 0.085); s.userData.mat = m; return s; });
         Object.assign(R1, { face, sf, dyn, drum, skin, sticks, stones, notes: [], stoneAt: [-9, -9, -9, -9], tapAt: [], cueCount: 0, cueDrum: 0 });
         const cue = { c: 0, d: 0, t: 0 };
+        const own = anims.length;
         anims.push((t) => {
           // the game sets R1.cueCount / R1.cueDrum (0 or 1); each glow fades in and out and breathes while it is on
           const dt = K.clamp(t - cue.t, 0, 0.1); cue.t = t;
@@ -448,6 +449,7 @@
           const ll = new THREE.PointLight('#ffcf80', 0, 5, 1.6); lan.add(ll);
           anims.push((t) => { let f = 0; for (const tf of SIG.flashAt) { const u = (t - tf) / 0.3; if (u >= 0 && u < 1) f = Math.max(f, 1 - u); } set(lm, f); ll.intensity = 0.6 + 5 * f; lan.rotation.z = 0.04 * Math.sin(t * 1.4); });
         }
+        R1.anims = anims.slice(own);   // what still moves while a rhythm is played
       }
 
       // ---- 2. Fingering Trainer: a standing stone; the note is cut into its face beside the instrument's keys, set as gems
@@ -724,6 +726,7 @@
       const TRAIL = 44, trail = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), basic('#aef6ff', 2.6), TRAIL); trail.frustumCulled = false; trail.castShadow = false; scene.add(trail);
       const BURST = 14, burst = new THREE.InstancedMesh(OCTA, basic('#fff0b0', 3), 5 * BURST); burst.frustumCulled = false; burst.castShadow = false; scene.add(burst);
       const MOTES = 110, motes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), basic('#ffe8b0', 2.4), MOTES); motes.frustumCulled = false; motes.castShadow = false; scene.add(motes);
+      R1.moving = [props[0], wisp];
       scene.updateMatrixWorld(true); WS.pos.copy(restOf(0));
       const moteHome = Array.from({ length: MOTES }, (_, k) => isl[k % NS].g.localToWorld(new THREE.Vector3((K.hash(k, 41) - 0.5) * 11, 0.4 + K.hash(k, 42) * 5.2, -3 + K.hash(k, 43) * 5.4)));
       let lastHist = -1;
@@ -733,6 +736,7 @@
           WS.pos.copy(WS.from).lerp(WS.to, e); WS.pos.y += WS.lift * Math.sin(e * Math.PI);
         }
         const w = wisp.position.copy(WS.pos); w.x += 0.025 * Math.sin(t * 5.3); w.y += 0.03 * Math.sin(t * 4.1 + 1);
+        if (S.moving) return;   // Read Rhythms: the wisp alone, no trail or motes
         if (t !== lastHist) { WS.hist.unshift(w.clone()); if (WS.hist.length > TRAIL) WS.hist.length = TRAIL; lastHist = t; }
         for (let j = 0; j < TRAIL; j++) { const p = WS.hist[Math.min(WS.hist.length - 1, j)] || w, s = 0.036 * (1 - j / TRAIL); K.place(trail, j, [p.x + 0.02 * Math.sin(j * 2.1 + t * 9), p.y + 0.02 * Math.cos(j * 1.7 + t * 8), p.z], null, s); }
         trail.instanceMatrix.needsUpdate = true;
@@ -796,10 +800,13 @@
       return {
         update(t) {
           G.t = t;
-          for (const f of anims) f(t);
+          // once the picture is held still, only the rhythm's props move; the scenery runs one last time, with no lightning caught in it
+          const was = G.still; G.still = !!S.moving;
+          for (const f of was && G.still ? R1.anims : anims) f(t);
           const et = G.endTau;
           for (const tb of tiles) tb.userData.fly(et);
-          driftAt(t); air(t);
+          if (!S.moving) driftAt(t);
+          air(t);
           const day = et < 0 ? 1 : 1 - K.seg(et, T.dark0, T.dark1, K.ease.inOut), dark = 1 - day;
           for (const m of glows) { const u = m.userData; m.emissiveIntensity = K.lerp(u.rest, u.base, u.g) * day; }
           for (const m of lumText) m.emissiveIntensity = m.userData.glow * day;
@@ -827,6 +834,7 @@
           sun.target.position.set(fp[0], fp[1] - 2, fp[2]); sun.position.copy(SUN_OFF).applyAxisAngle(Y_AXIS, c.aim.a).add(sun.target.position);
           key.target.position.set(fp[0], fp[1], fp[2]); const kp = uncyl({ a: c.aim.a - 0.1, y: c.aim.y + 6, r: c.aim.r + 13 }); key.position.set(kp[0], kp[1], kp[2]);
         },
+        overlayKey: (t) => GAME.hudKey(t),
         overlay(ctx, t, W, H) {
           ctx.fillStyle = 'rgba(0, 0, 0, 0.01)'; ctx.fillRect(0, 0, 2, 2);
           if (G.endTau >= 0 && G.finAt != null) FIN.overlay(ctx, t - G.finAt, W, H, G.summaryFade);

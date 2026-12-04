@@ -438,7 +438,7 @@
       }
     }
 
-    function subRender(t, i, n) {
+    function subRender(t, i, n, target = sceneRT) {
       api.update(t);
       saved.length = 0;
       // lights with a size: sample a different point on the light each sub-render
@@ -472,23 +472,52 @@
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       }
       if (S.mirrors.length) renderMirrors(i);
-      renderer.setRenderTarget(sceneRT); renderer.render(scene, camera);
+      renderer.setRenderTarget(target); renderer.render(scene, camera);
       camera.position.copy(camPos); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
       for (const [l, p] of saved) l.position.copy(p);
     }
 
+    // S.moving = [objects]: while the camera stands still, draw only these each frame, over one picture of everything else
+    // (taken when S.moving is set). Shadows stay as they were, and particles are left out. S.moving = null: draw it all again.
+    // S.lean = true, for a device that still cannot keep up: those frames also do without edge smoothing and bloom.
+    S.moving = null; S.lean = false;
+    let held = null, stillRT = null, leanRT = null, ovKey = null; let bg0 = null;
+    const layers = (list, fn) => list.forEach((r) => r.traverse((o) => { if (!o.isLight) fn(o.layers); }));
+    function holdStill(t) {
+      if (held && held !== S.moving) { camera.layers.set(0); scene.background = bg0; renderer.shadowMap.autoUpdate = true; held = null; }
+      if (!S.moving) return;
+      if (!held) {
+        subRender(t, 0, 1);   // one last full frame, for the shadows
+        renderer.shadowMap.autoUpdate = false;
+        const bits = []; scene.traverse((o) => { if (o.isLight) o.layers.enable(1); else if (o.isInstancedMesh && !o.frustumCulled && o.visible) { o.visible = false; bits.push(o); } });   // only particles are never culled
+        layers(S.moving, (l) => l.set(1));
+        renderer.setRenderTarget(sceneRT); renderer.render(scene, camera);
+        bits.forEach((o) => { o.visible = true; });
+        stillRT = stillRT || new THREE.WebGLRenderTarget(W, H, HF);
+        renderer.setRenderTarget(stillRT); renderer.setClearColor(0x000000, 0); renderer.clear();
+        mAcc.uniforms.w.value = 1; renderer.autoClear = false; draw(mAcc, stillRT); renderer.autoClear = true;
+        layers(S.moving, (l) => l.enable(0));   // layer 0 is what a click or a touch looks for
+        camera.layers.set(1); bg0 = scene.background; scene.background = stillRT.texture; held = S.moving;
+      }
+      layers(held, (l) => l.enable(1));   // anything the game has just added
+    }
+
     S.seek = (t, sampleOverride) => {
-      const n = sampleOverride || S.samples;
+      mAcc.uniforms.tex.value = sceneRT.texture;
+      holdStill(t);
+      const lean = held && S.lean;
+      if (lean) { leanRT = leanRT || new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType }); mAcc.uniforms.tex.value = leanRT.texture; }
+      const n = held ? 1 : sampleOverride || S.samples;
       renderer.setRenderTarget(accRT); renderer.setClearColor(0x000000, 0); renderer.clear();
       mAcc.uniforms.w.value = 1 / n;
       for (let i = 0; i < n; i++) {
         const ts = n > 1 ? t + ((i + 0.5) / n - 0.5) * R.shutter / R.fps : t;
-        subRender(K.clamp(ts, 0, S.duration), i, n);
+        subRender(K.clamp(ts, 0, S.duration), i, n, lean ? leanRT : sceneRT);
         renderer.autoClear = false; draw(mAcc, accRT); renderer.autoClear = true;
       }
-      api.update(t); // leave the scene at the exact frame time (for the overlay and anything that reads it)
+      if (n > 1) api.update(t); // leave the scene at the exact frame time (for the overlay and anything that reads it)
       let bloomTex = null;
-      if (R.bloom > 0) {
+      if (R.bloom > 0 && !lean) {
         mPre.uniforms.thr.value = R.bloomThreshold; draw(mPre, bl[0].d);
         for (let i = 1; i < bl.length; i++) { mDown.uniforms.tex.value = bl[i - 1].d.texture; mDown.uniforms.px.value.set(1 / bl[i - 1].w, 1 / bl[i - 1].h); draw(mDown, bl[i].d); }
         let prev = bl[bl.length - 1].d;
@@ -502,7 +531,10 @@
       for (const f of filters) { f.uniforms.tex.value = src.texture; f.uniforms.time.value = t; draw(f, dst); [src, dst] = [dst, src]; }
       const fu = mFin.uniforms;
       fu.tex.value = src.texture; fu.grain.value = R.grain; fu.seed.value = Math.round(t * R.fps) * 17.0 % 1000;
-      if (api.overlay) { ovCtx.clearRect(0, 0, W, H); ovCtx.save(); api.overlay(ovCtx, t, W, H); ovCtx.restore(); ovTex.needsUpdate = true; fu.useOv.value = 1; } else fu.useOv.value = 0;
+      // while the picture is held still, the captions are drawn again only when they change (api.overlayKey says what they show)
+      const key = held && api.overlayKey ? api.overlayKey(t) : null, same = key != null && key === ovKey; ovKey = key;
+      if (same) fu.useOv.value = 1;
+      else if (api.overlay) { ovCtx.clearRect(0, 0, W, H); ovCtx.save(); api.overlay(ovCtx, t, W, H); ovCtx.restore(); ovTex.needsUpdate = true; fu.useOv.value = 1; } else fu.useOv.value = 0;
       draw(mFin, null);
     };
     S.setApi = (a) => { api = typeof a === 'function' ? { update: a } : a; };

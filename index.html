@@ -497,7 +497,7 @@ const params = new URLSearchParams(location.search);
       }
     }
 
-    function subRender(t, i, n) {
+    function subRender(t, i, n, target = sceneRT) {
       api.update(t);
       saved.length = 0;
       // lights with a size: sample a different point on the light each sub-render
@@ -531,23 +531,52 @@ const params = new URLSearchParams(location.search);
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       }
       if (S.mirrors.length) renderMirrors(i);
-      renderer.setRenderTarget(sceneRT); renderer.render(scene, camera);
+      renderer.setRenderTarget(target); renderer.render(scene, camera);
       camera.position.copy(camPos); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
       for (const [l, p] of saved) l.position.copy(p);
     }
 
+    // S.moving = [objects]: while the camera stands still, draw only these each frame, over one picture of everything else
+    // (taken when S.moving is set). Shadows stay as they were, and particles are left out. S.moving = null: draw it all again.
+    // S.lean = true, for a device that still cannot keep up: those frames also do without edge smoothing and bloom.
+    S.moving = null; S.lean = false;
+    let held = null, stillRT = null, leanRT = null, ovKey = null; let bg0 = null;
+    const layers = (list, fn) => list.forEach((r) => r.traverse((o) => { if (!o.isLight) fn(o.layers); }));
+    function holdStill(t) {
+      if (held && held !== S.moving) { camera.layers.set(0); scene.background = bg0; renderer.shadowMap.autoUpdate = true; held = null; }
+      if (!S.moving) return;
+      if (!held) {
+        subRender(t, 0, 1);   // one last full frame, for the shadows
+        renderer.shadowMap.autoUpdate = false;
+        const bits = []; scene.traverse((o) => { if (o.isLight) o.layers.enable(1); else if (o.isInstancedMesh && !o.frustumCulled && o.visible) { o.visible = false; bits.push(o); } });   // only particles are never culled
+        layers(S.moving, (l) => l.set(1));
+        renderer.setRenderTarget(sceneRT); renderer.render(scene, camera);
+        bits.forEach((o) => { o.visible = true; });
+        stillRT = stillRT || new THREE.WebGLRenderTarget(W, H, HF);
+        renderer.setRenderTarget(stillRT); renderer.setClearColor(0x000000, 0); renderer.clear();
+        mAcc.uniforms.w.value = 1; renderer.autoClear = false; draw(mAcc, stillRT); renderer.autoClear = true;
+        layers(S.moving, (l) => l.enable(0));   // layer 0 is what a click or a touch looks for
+        camera.layers.set(1); bg0 = scene.background; scene.background = stillRT.texture; held = S.moving;
+      }
+      layers(held, (l) => l.enable(1));   // anything the game has just added
+    }
+
     S.seek = (t, sampleOverride) => {
-      const n = sampleOverride || S.samples;
+      mAcc.uniforms.tex.value = sceneRT.texture;
+      holdStill(t);
+      const lean = held && S.lean;
+      if (lean) { leanRT = leanRT || new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType }); mAcc.uniforms.tex.value = leanRT.texture; }
+      const n = held ? 1 : sampleOverride || S.samples;
       renderer.setRenderTarget(accRT); renderer.setClearColor(0x000000, 0); renderer.clear();
       mAcc.uniforms.w.value = 1 / n;
       for (let i = 0; i < n; i++) {
         const ts = n > 1 ? t + ((i + 0.5) / n - 0.5) * R.shutter / R.fps : t;
-        subRender(K.clamp(ts, 0, S.duration), i, n);
+        subRender(K.clamp(ts, 0, S.duration), i, n, lean ? leanRT : sceneRT);
         renderer.autoClear = false; draw(mAcc, accRT); renderer.autoClear = true;
       }
-      api.update(t); // leave the scene at the exact frame time (for the overlay and anything that reads it)
+      if (n > 1) api.update(t); // leave the scene at the exact frame time (for the overlay and anything that reads it)
       let bloomTex = null;
-      if (R.bloom > 0) {
+      if (R.bloom > 0 && !lean) {
         mPre.uniforms.thr.value = R.bloomThreshold; draw(mPre, bl[0].d);
         for (let i = 1; i < bl.length; i++) { mDown.uniforms.tex.value = bl[i - 1].d.texture; mDown.uniforms.px.value.set(1 / bl[i - 1].w, 1 / bl[i - 1].h); draw(mDown, bl[i].d); }
         let prev = bl[bl.length - 1].d;
@@ -561,7 +590,10 @@ const params = new URLSearchParams(location.search);
       for (const f of filters) { f.uniforms.tex.value = src.texture; f.uniforms.time.value = t; draw(f, dst); [src, dst] = [dst, src]; }
       const fu = mFin.uniforms;
       fu.tex.value = src.texture; fu.grain.value = R.grain; fu.seed.value = Math.round(t * R.fps) * 17.0 % 1000;
-      if (api.overlay) { ovCtx.clearRect(0, 0, W, H); ovCtx.save(); api.overlay(ovCtx, t, W, H); ovCtx.restore(); ovTex.needsUpdate = true; fu.useOv.value = 1; } else fu.useOv.value = 0;
+      // while the picture is held still, the captions are drawn again only when they change (api.overlayKey says what they show)
+      const key = held && api.overlayKey ? api.overlayKey(t) : null, same = key != null && key === ovKey; ovKey = key;
+      if (same) fu.useOv.value = 1;
+      else if (api.overlay) { ovCtx.clearRect(0, 0, W, H); ovCtx.save(); api.overlay(ovCtx, t, W, H); ovCtx.restore(); ovTex.needsUpdate = true; fu.useOv.value = 1; } else fu.useOv.value = 0;
       draw(mFin, null);
     };
     S.setApi = (a) => { api = typeof a === 'function' ? { update: a } : a; };
@@ -1154,7 +1186,7 @@ function sceneClock(X) {
     for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2, m = add(g, ICO, cloudM, Math.sin(a) * 50, 110 + 30 * K.hash(k, 2), Math.cos(a) * 50, { cast: false }); m.scale.set(40, 16, 34); }
     const flash = new THREE.PointLight('#b8c8ff', 0, 400, 1); flash.position.set(0, 120, 60); g.add(flash);
     const fm = kit.glowMat('#cfd8ff', 0); const bolt = add(g, new THREE.BoxGeometry(2, 80, 2), fm, 10, 70, 30, { cast: false }); bolt.rotation.z = 0.2;
-    anims.push((t) => { const p = Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 7.3) - 0.85) * 6.6; flash.intensity = p * 4000; fm.color.setRGB(0.8, 0.85, 1).multiplyScalar(p * 3); bolt.visible = p > 0.05; });
+    anims.push((t) => { const p = getG().still ? 0 : Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 7.3) - 0.85) * 6.6; flash.intensity = p * 4000; fm.color.setRGB(0.8, 0.85, 1).multiplyScalar(p * 3); bolt.visible = p > 0.05; });
   }
 
   // the islands' own decorations and the props' small details
@@ -2211,6 +2243,7 @@ function sceneStorm(X) {
       // a random strike now and then while the storm is up
       if (t > nextRandom && storm > 0.3) { strikes.push(t); nextRandom = t + 5 + 7 * Math.random(); if (SIG.snd) SIG.snd.thunder(SIG.now() + 0.6 + Math.random(), 0.6 * storm); }
       let f = 0; for (const s of strikes) { const u = t - s; if (u >= 0 && u < 0.45) { f = Math.max(f, (u < 0.08 ? 1 : 0.5 * (1 - u / 0.45)) * (u > 0.12 && u < 0.18 ? 0.3 : 1)); if (u < dt + 0.01) which = (which + 1) % bolts.length; } }
+      if (getG().still) f = 0;
       flash.intensity = f * 3500; amb.intensity = f * 0.7; boltM.color.setRGB(0.9, 0.93, 1).multiplyScalar(f * 3);
       bolts.forEach((b, k) => { b.visible = f > 0.15 && k === which; });
       while (strikes.length && t - strikes[0] > 2) strikes.shift();
@@ -3208,7 +3241,7 @@ function makeFinish(X) {
 // The world, camera path, wisp, lettering and sound are the movie's. Where the movie played each game by itself on a
 // schedule, the player now plays it: the same props on each island take clicks, drags and taps.
 {
-  const VERSION = 35; // shown top left; add one for every release to the public site
+  const VERSION = 36; // shown top left; add one for every release to the public site
   window.GAME_VERSION = VERSION;
   const TITLE = 'Band Adventures';
   const OPEN_LINE = `Chapter ${CH.n}: ${CH.title}`;
@@ -3627,6 +3660,7 @@ function makeFinish(X) {
         const stones = SX.map((x, k) => { const s = group(g, x, DAIS + 0.26, 0.82); const body = add(s, STONE, M.stoneLight); pickable(body, { kind: 'countin' }); text(s, String(k + 1), 0, 0.0, 0.195, { height: 0.26, face: CINZEL_B }); const m = glowing('#5a2a1c', 0.6, { rough: 0.3, tint: 0.95, facet: true }); add(s, OCTA, m, 0, 0.4, 0, { cast: false }).scale.set(0.085, 0.12, 0.085); s.userData.mat = m; return s; });
         Object.assign(R1, { face, sf, dyn, drum, skin, sticks, stones, notes: [], stoneAt: [-9, -9, -9, -9], tapAt: [], cueCount: 0, cueDrum: 0 });
         const cue = { c: 0, d: 0, t: 0 };
+        const own = anims.length;
         anims.push((t) => {
           // the game sets R1.cueCount / R1.cueDrum (0 or 1); each glow fades in and out and breathes while it is on
           const dt = K.clamp(t - cue.t, 0, 0.1); cue.t = t;
@@ -3654,6 +3688,7 @@ function makeFinish(X) {
           const ll = new THREE.PointLight('#ffcf80', 0, 5, 1.6); lan.add(ll);
           anims.push((t) => { let f = 0; for (const tf of SIG.flashAt) { const u = (t - tf) / 0.3; if (u >= 0 && u < 1) f = Math.max(f, 1 - u); } set(lm, f); ll.intensity = 0.6 + 5 * f; lan.rotation.z = 0.04 * Math.sin(t * 1.4); });
         }
+        R1.anims = anims.slice(own);   // what still moves while a rhythm is played
       }
 
       // ---- 2. Fingering Trainer: a standing stone; the note is cut into its face beside the instrument's keys, set as gems
@@ -3930,6 +3965,7 @@ function makeFinish(X) {
       const TRAIL = 44, trail = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), basic('#aef6ff', 2.6), TRAIL); trail.frustumCulled = false; trail.castShadow = false; scene.add(trail);
       const BURST = 14, burst = new THREE.InstancedMesh(OCTA, basic('#fff0b0', 3), 5 * BURST); burst.frustumCulled = false; burst.castShadow = false; scene.add(burst);
       const MOTES = 110, motes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), basic('#ffe8b0', 2.4), MOTES); motes.frustumCulled = false; motes.castShadow = false; scene.add(motes);
+      R1.moving = [props[0], wisp];
       scene.updateMatrixWorld(true); WS.pos.copy(restOf(0));
       const moteHome = Array.from({ length: MOTES }, (_, k) => isl[k % NS].g.localToWorld(new THREE.Vector3((K.hash(k, 41) - 0.5) * 11, 0.4 + K.hash(k, 42) * 5.2, -3 + K.hash(k, 43) * 5.4)));
       let lastHist = -1;
@@ -3939,6 +3975,7 @@ function makeFinish(X) {
           WS.pos.copy(WS.from).lerp(WS.to, e); WS.pos.y += WS.lift * Math.sin(e * Math.PI);
         }
         const w = wisp.position.copy(WS.pos); w.x += 0.025 * Math.sin(t * 5.3); w.y += 0.03 * Math.sin(t * 4.1 + 1);
+        if (S.moving) return;   // Read Rhythms: the wisp alone, no trail or motes
         if (t !== lastHist) { WS.hist.unshift(w.clone()); if (WS.hist.length > TRAIL) WS.hist.length = TRAIL; lastHist = t; }
         for (let j = 0; j < TRAIL; j++) { const p = WS.hist[Math.min(WS.hist.length - 1, j)] || w, s = 0.036 * (1 - j / TRAIL); K.place(trail, j, [p.x + 0.02 * Math.sin(j * 2.1 + t * 9), p.y + 0.02 * Math.cos(j * 1.7 + t * 8), p.z], null, s); }
         trail.instanceMatrix.needsUpdate = true;
@@ -4002,10 +4039,13 @@ function makeFinish(X) {
       return {
         update(t) {
           G.t = t;
-          for (const f of anims) f(t);
+          // once the picture is held still, only the rhythm's props move; the scenery runs one last time, with no lightning caught in it
+          const was = G.still; G.still = !!S.moving;
+          for (const f of was && G.still ? R1.anims : anims) f(t);
           const et = G.endTau;
           for (const tb of tiles) tb.userData.fly(et);
-          driftAt(t); air(t);
+          if (!S.moving) driftAt(t);
+          air(t);
           const day = et < 0 ? 1 : 1 - K.seg(et, T.dark0, T.dark1, K.ease.inOut), dark = 1 - day;
           for (const m of glows) { const u = m.userData; m.emissiveIntensity = K.lerp(u.rest, u.base, u.g) * day; }
           for (const m of lumText) m.emissiveIntensity = m.userData.glow * day;
@@ -4033,6 +4073,7 @@ function makeFinish(X) {
           sun.target.position.set(fp[0], fp[1] - 2, fp[2]); sun.position.copy(SUN_OFF).applyAxisAngle(Y_AXIS, c.aim.a).add(sun.target.position);
           key.target.position.set(fp[0], fp[1], fp[2]); const kp = uncyl({ a: c.aim.a - 0.1, y: c.aim.y + 6, r: c.aim.r + 13 }); key.position.set(kp[0], kp[1], kp[2]);
         },
+        overlayKey: (t) => GAME.hudKey(t),
         overlay(ctx, t, W, H) {
           ctx.fillStyle = 'rgba(0, 0, 0, 0.01)'; ctx.fillRect(0, 0, 2, 2);
           if (G.endTau >= 0 && G.finAt != null) FIN.overlay(ctx, t - G.finAt, W, H, G.summaryFade);
@@ -4420,11 +4461,12 @@ function createGame(E) {
   }
   // every touch of the drum sounds and moves the sticks; only taps after the count-in are judged
   function drumHit() { R1.tapAt.push(G.t); snd.play('thud', { gain: 0.45, f: 170 }); snd.play('slap', { gain: 0.14 }); }
-  function rhythmTap() {
+  // `stamp` is when the finger or key went down: on a slow device the game may only hear of it a frame or more later
+  function rhythmTap(stamp) {
     const s = st.sub; if (!s || s.kind !== 'rhythm') return false;
     audio(); drumHit();
     if (s.phase !== 'tap' && s.phase !== 'count') return false;
-    const tt = now() - (AC.outputLatency || 0);
+    const late = (performance.now() - stamp) / 1000, tt = now() - (AC.outputLatency || 0) - (late > 0 && late < 1 ? late : 0);
     if (tt < s.ts - s.beat * 0.5) return true;                       // still counting in
     const win = s.beat / 2;                                          // an eighth note early or late
     let bj = -1, be = 1e9;
@@ -4811,7 +4853,9 @@ function createGame(E) {
     if (G.mode === 'summary') { G.endTau = T.end; G.summaryFade = K.seg(t, st.sumAt, st.sumAt + 0.8); }
     const s = st.sub;
     // Read Rhythms cues: the Count in sign glows while an exercise waits to start, the drum while the rhythm is tapped
-    { const r = G.mode === 'play' && !st.fly && s && s.kind === 'rhythm'; R1.cueCount = r && s.phase === 'ready' ? 1 : 0; R1.cueDrum = r && s.phase === 'tap' ? 1 : 0; }
+    { const r = G.mode === 'play' && !st.fly && s && s.kind === 'rhythm'; R1.cueCount = r && s.phase === 'ready' ? 1 : 0; R1.cueDrum = r && s.phase === 'tap' ? 1 : 0;
+      // timing matters most here, so slow devices get a light picture: only the rhythm's own props are drawn afresh each frame
+      S.moving = r ? R1.moving : null; }
     // the wisp drifts back to its resting place when nothing has happened for a while
     if (G.mode === 'play' && WS.free && t > WS.t0 + WS.dur + 2.5 && !(s && s.kind === 'rhythm' && s.phase !== 'ready' && s.phase !== 'result')) wispTo(restOf(st.stop), 0.6, 0.15);
   }
@@ -4820,7 +4864,7 @@ function createGame(E) {
   const ray = new THREE.Raycaster();
   function pickAt(ndc) { ray.setFromCamera(ndc, S.camera); const hit = ray.intersectObjects(picks, false).find((h) => { let o = h.object; while (o) { if (!o.visible) return false; o = o.parent; } return true; }); return hit ? hit.object.userData.pick : null; }
   function hitBtn(px, py) { for (let i = st.btns.length - 1; i >= 0; i--) { const b = st.btns[i]; if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return i; } return -1; }
-  function pointer(type, px, py, ndc) {
+  function pointer(type, px, py, ndc, stamp) {
     const s = st.sub;
     if (type === 'move') {
       if (s && s.kind === 'write' && s.drag) { ray.setFromCamera(ndc, S.camera); writeAt(facePoint(ray.ray), false); return true; }
@@ -4836,7 +4880,7 @@ function createGame(E) {
     const bi = hitBtn(px, py); if (bi >= 0 && !(st.btns[bi].dot && st.btns[bi].off)) { const b = st.btns[bi]; if (!b.off) { snd.play('click', { gain: 0.5, f: 1397 }); b.fn(); } return; }
     if (G.mode === 'summit') { keydown({ key: 'Enter', preventDefault() {} }); return; }
     if (G.mode !== 'play' || !s) return;
-    if (s.kind === 'rhythm' && (s.phase === 'tap' || s.phase === 'count')) { rhythmTap(); return; }  // anywhere counts as the drum
+    if (s.kind === 'rhythm' && (s.phase === 'tap' || s.phase === 'count')) { rhythmTap(stamp); return; }  // anywhere counts as the drum
     const p = pickAt(ndc); if (!p) return;
     if (p.kind === 'drum' && s.kind === 'rhythm') { rhythmTap(); if (s.phase === 'ready') say('That is the drum. Press Tap it (or the Count in sign) to start, then tap on every note.'); }
     else if (p.kind === 'countin' && s.kind === 'rhythm') { if (s.phase === 'ready') runRhythm(true); }
@@ -4856,7 +4900,7 @@ function createGame(E) {
     if (G.mode === 'summit' && (k === 'Enter' || k === ' ' || k === 'Escape')) { e.preventDefault(); G.summitAt = Math.min(G.summitAt, G.t - R1.sig.summit.dur * 0.88); st.events = st.events.filter((ev) => ev.fn !== endSummit); at(R1.sig.summit.dur * 0.12 + 0.05, endSummit); return; }
     if (G.mode !== 'play' || !s) return;
     if (s.kind === 'rhythm') {
-      if (k === ' ' || e.code === 'Space') { e.preventDefault(); if (s.phase === 'ready') runRhythm(true); else rhythmTap(); }
+      if (k === ' ' || e.code === 'Space') { e.preventDefault(); if (s.phase === 'ready') runRhythm(true); else rhythmTap(e.timeStamp); }
       else if (k === 'Enter' && s.phase === 'result') { e.preventDefault(); nextRhythm(); }
       else if (k === 'l' || k === 'L') runRhythm(false);
     } else if (s.kind === 'finger') { if (k === 'Enter') { e.preventDefault(); s.waitNext ? nextFinger() : checkFinger(); } else if (/^[1-9]$/.test(k) && R2.gems[+k - 1]) touchGem(+k - 1); }
@@ -4870,6 +4914,11 @@ function createGame(E) {
   }
 
   // ---------------------------------------------------------------- the painted HUD (on the stage's overlay layer)
+  // everything the captions show during Read Rhythms: they are drawn again only when this changes
+  function hudKey(t) {
+    const s = st.sub, busy = s && s.phase !== 'ready' && s.phase !== 'result';
+    return [st.stop, st.reach, st.hover, st.bpm, st.msg, st.msgKind, t < st.captionAt + 2.8 ? t : '', s && s.phase, busy ? Math.floor((now() - s.t0) / s.beat) : '', finalPct(), st.stopRes].join('|');
+  }
   function drawHud(ctx, t, W, H, { TITLE, OPEN_LINE, VERSION }) {
     st.btns = [];
     // the release number, small in the top-left corner on every screen
@@ -4982,7 +5031,7 @@ function createGame(E) {
   }
 
   return {
-    frame, pointer, keydown, drawHud, begin, toTitle, clock: now, startStop, showTerm: termScene, jumpTo, swipe,
+    frame, pointer, keydown, drawHud, hudKey, begin, toTitle, clock: now, startStop, showTerm: termScene, jumpTo, swipe,
     // for checking a chapter's ending without climbing: jump to the top island and play the summit
     toSummit() { audio(); resetJourney(); st.stop = NS - 1; G.island = NS - 1; G.tau = hold(NS - 1); G.mode = 'play'; leaveStop(NS - 1); },
     setInstrument(k) { st.inst = INST.find((i) => i.key === k) || st.inst; saved.inst = st.inst.key; persist(); toTitle(); },
@@ -5121,7 +5170,7 @@ if (!MAP) try {
     document.addEventListener('fullscreenchange', syncFs); document.addEventListener('webkitfullscreenchange', syncFs);
   }
 
-  let live = +(params.get('live') || 2), slow = 0;
+  let live = +(params.get('live') || 2), slow = 0, last = 0, late = 0;
   const t0 = performance.now();
   const loop = () => {
     const t = (performance.now() - t0) / 1000;
@@ -5129,6 +5178,9 @@ if (!MAP) try {
     const a = performance.now(); S.seek(t, live);
     // a machine that cannot keep up gets fewer sub-renders per frame
     if (performance.now() - a > 40) { if (++slow > 10 && live > 1) { live--; slow = 0; } } else slow = Math.max(0, slow - 1);
+    // Read Rhythms needs a quick picture: under about 35 frames a second there, it goes without edge smoothing and bloom
+    if (S.moving && !S.lean) { if (a - last > 28) { if (++late > 20) S.lean = true; } else late = Math.max(0, late - 1); }
+    last = a;
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -5136,7 +5188,7 @@ if (!MAP) try {
   const at = (e) => { const r = canvas.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; return [u * S.W, v * S.H, new THREE.Vector2(u * 2 - 1, -(v * 2 - 1))]; };
   // a quick sideways swipe with a finger: to the right goes back an island, to the left forward again (up to the furthest reached)
   let sw = null;
-  canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch (err) {} sw = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; GAME.pointer('down', ...at(e)); });
+  canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch (err) {} sw = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; GAME.pointer('down', ...at(e), e.timeStamp); });
   const swiped = (e) => {
     if (!sw) return false; const dx = e.clientX - sw.x, dy = e.clientY - sw.y, dt = performance.now() - sw.t, w = canvas.getBoundingClientRect().width; sw = null;
     return Math.abs(dx) > Math.max(60, w * 0.1) && Math.abs(dy) < Math.abs(dx) * 0.5 && dt < 800 && GAME.swipe(dx > 0 ? -1 : 1);

@@ -71,6 +71,7 @@ function sceneStorm(X) {
       // a random strike now and then while the storm is up
       if (t > nextRandom && storm > 0.3) { strikes.push(t); nextRandom = t + 5 + 7 * Math.random(); if (SIG.snd) SIG.snd.thunder(SIG.now() + 0.6 + Math.random(), 0.6 * storm); }
       let f = 0; for (const s of strikes) { const u = t - s; if (u >= 0 && u < 0.45) { f = Math.max(f, (u < 0.08 ? 1 : 0.5 * (1 - u / 0.45)) * (u > 0.12 && u < 0.18 ? 0.3 : 1)); if (u < dt + 0.01) which = (which + 1) % bolts.length; } }
+      if (getG().still) f = 0;
       flash.intensity = f * 3500; amb.intensity = f * 0.7; boltM.color.setRGB(0.9, 0.93, 1).multiplyScalar(f * 3);
       bolts.forEach((b, k) => { b.visible = f > 0.15 && k === which; });
       while (strikes.length && t - strikes[0] > 2) strikes.shift();

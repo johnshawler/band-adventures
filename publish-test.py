@@ -6,18 +6,10 @@
 Builds the test page, checks the script parses, commits and pushes the test branch, deploys the test page's Worker, then
 waits until the address serves exactly this build.
 """
-import os, subprocess, sys, time, urllib.request
-from release import HERE, build, git, read
+import os, subprocess, sys, time
+from release import HERE, build, fetch, git, read
 
 URL, PAGE = 'https://johnshawler.com/band/test/', os.path.join('deploy', 'test-page', 'src', 'page.html')
-
-
-def live():
-    try:
-        req = urllib.request.Request(f'{URL}?n={time.time_ns()}', headers={'User-Agent': 'release-check'})
-        return urllib.request.urlopen(req, timeout=20).read().decode('utf-8')
-    except OSError:
-        return ''
 
 
 def main():
@@ -35,7 +27,7 @@ def main():
     git('push', '-q', 'origin', 'HEAD:test')
     subprocess.run(['npx', '-y', 'wrangler@latest', 'deploy'], cwd=os.path.join(HERE, 'deploy', 'test-page'), check=True, stdout=subprocess.DEVNULL)
     want, start = read(os.path.join(HERE, PAGE)), time.time()
-    while live() != want:
+    while fetch(URL) != want:
         if time.time() - start > 120:
             sys.exit('Deployed, but the address still serves an older build after 2 minutes.')
         time.sleep(3)

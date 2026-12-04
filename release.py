@@ -6,7 +6,7 @@
 Takes the edits in this folder, adds one to VERSION, rebuilds index.html, checks the script parses, commits, pushes to
 main, then waits until johnshawler.github.io and johnshawler.com/band both serve the new version.
 """
-import os, re, subprocess, sys, tempfile, time, urllib.request
+import os, re, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.join(HERE, 'src', 'realm-game.js')
@@ -31,13 +31,14 @@ def build(page='index.html', *args):
         subprocess.run(['node', '--check', f.name], check=True)
 
 
+def fetch(url):
+    # curl, because a Python from python.org may have no certificates to check the address with
+    return subprocess.run(['curl', '-sf', '-m', '20', f'{url}?n={time.time_ns()}'], capture_output=True).stdout.decode('utf-8', 'replace')
+
+
 def live_version(url):
-    try:
-        req = urllib.request.Request(f'{url}?n={time.time_ns()}', headers={'User-Agent': 'release-check', 'Cache-Control': 'no-cache'})
-        m = VERSION.search(urllib.request.urlopen(req, timeout=20).read().decode('utf-8'))
-        return int(m.group(1)) if m else 0
-    except OSError:
-        return 0
+    m = VERSION.search(fetch(url))
+    return int(m.group(1)) if m else 0
 
 
 def main():

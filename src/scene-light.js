@@ -99,7 +99,7 @@ function sceneLight(X) {
     const BANDS = ['#7a6c76', '#5c5266', '#8a7a72', '#4e4658', '#6e6070'].map((h) => new THREE.Color(h)), WET = new THREE.Color('#2c2a3a'), TOPC = new THREE.Color('#6f8550');
     for (let f = 0; f < pp.count; f += 3) {
       const y = (pp.getY(f) + pp.getY(f + 1) + pp.getY(f + 2)) / 3;
-      c.copy(BANDS[Math.floor((y - H0) / 3.3) % BANDS.length]).lerp(BANDS[0], 0.3 * K.hash(f, 4));
+      c.copy(BANDS[Math.max(0, Math.floor((y - H0) / 3.3)) % BANDS.length]).lerp(BANDS[0], 0.3 * K.hash(f, 4));
       if (y < SEA_Y + 3) c.lerp(WET, 0.7); if (y > SUM - 1.2) c.lerp(TOPC, 0.8);
       for (let v = 0; v < 3; v++) { cols[(f + v) * 3] = c.r; cols[(f + v) * 3 + 1] = c.g; cols[(f + v) * 3 + 2] = c.b; }
     }

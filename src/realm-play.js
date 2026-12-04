@@ -375,11 +375,12 @@ function createGame(E) {
   }
   // every touch of the drum sounds and moves the sticks; only taps after the count-in are judged
   function drumHit() { R1.tapAt.push(G.t); snd.play('thud', { gain: 0.45, f: 170 }); snd.play('slap', { gain: 0.14 }); }
-  function rhythmTap() {
+  // `stamp` is when the finger or key went down: on a slow device the game may only hear of it a frame or more later
+  function rhythmTap(stamp) {
     const s = st.sub; if (!s || s.kind !== 'rhythm') return false;
     audio(); drumHit();
     if (s.phase !== 'tap' && s.phase !== 'count') return false;
-    const tt = now() - (AC.outputLatency || 0);
+    const late = (performance.now() - stamp) / 1000, tt = now() - (AC.outputLatency || 0) - (late > 0 && late < 1 ? late : 0);
     if (tt < s.ts - s.beat * 0.5) return true;                       // still counting in
     const win = s.beat / 2;                                          // an eighth note early or late
     let bj = -1, be = 1e9;
@@ -766,7 +767,9 @@ function createGame(E) {
     if (G.mode === 'summary') { G.endTau = T.end; G.summaryFade = K.seg(t, st.sumAt, st.sumAt + 0.8); }
     const s = st.sub;
     // Read Rhythms cues: the Count in sign glows while an exercise waits to start, the drum while the rhythm is tapped
-    { const r = G.mode === 'play' && !st.fly && s && s.kind === 'rhythm'; R1.cueCount = r && s.phase === 'ready' ? 1 : 0; R1.cueDrum = r && s.phase === 'tap' ? 1 : 0; }
+    { const r = G.mode === 'play' && !st.fly && s && s.kind === 'rhythm'; R1.cueCount = r && s.phase === 'ready' ? 1 : 0; R1.cueDrum = r && s.phase === 'tap' ? 1 : 0;
+      // timing matters most here, so slow devices get a light picture: only the rhythm's own props are drawn afresh each frame
+      S.moving = r ? R1.moving : null; }
     // the wisp drifts back to its resting place when nothing has happened for a while
     if (G.mode === 'play' && WS.free && t > WS.t0 + WS.dur + 2.5 && !(s && s.kind === 'rhythm' && s.phase !== 'ready' && s.phase !== 'result')) wispTo(restOf(st.stop), 0.6, 0.15);
   }
@@ -775,7 +778,7 @@ function createGame(E) {
   const ray = new THREE.Raycaster();
   function pickAt(ndc) { ray.setFromCamera(ndc, S.camera); const hit = ray.intersectObjects(picks, false).find((h) => { let o = h.object; while (o) { if (!o.visible) return false; o = o.parent; } return true; }); return hit ? hit.object.userData.pick : null; }
   function hitBtn(px, py) { for (let i = st.btns.length - 1; i >= 0; i--) { const b = st.btns[i]; if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return i; } return -1; }
-  function pointer(type, px, py, ndc) {
+  function pointer(type, px, py, ndc, stamp) {
     const s = st.sub;
     if (type === 'move') {
       if (s && s.kind === 'write' && s.drag) { ray.setFromCamera(ndc, S.camera); writeAt(facePoint(ray.ray), false); return true; }
@@ -791,7 +794,7 @@ function createGame(E) {
     const bi = hitBtn(px, py); if (bi >= 0 && !(st.btns[bi].dot && st.btns[bi].off)) { const b = st.btns[bi]; if (!b.off) { snd.play('click', { gain: 0.5, f: 1397 }); b.fn(); } return; }
     if (G.mode === 'summit') { keydown({ key: 'Enter', preventDefault() {} }); return; }
     if (G.mode !== 'play' || !s) return;
-    if (s.kind === 'rhythm' && (s.phase === 'tap' || s.phase === 'count')) { rhythmTap(); return; }  // anywhere counts as the drum
+    if (s.kind === 'rhythm' && (s.phase === 'tap' || s.phase === 'count')) { rhythmTap(stamp); return; }  // anywhere counts as the drum
     const p = pickAt(ndc); if (!p) return;
     if (p.kind === 'drum' && s.kind === 'rhythm') { rhythmTap(); if (s.phase === 'ready') say('That is the drum. Press Tap it (or the Count in sign) to start, then tap on every note.'); }
     else if (p.kind === 'countin' && s.kind === 'rhythm') { if (s.phase === 'ready') runRhythm(true); }
@@ -811,7 +814,7 @@ function createGame(E) {
     if (G.mode === 'summit' && (k === 'Enter' || k === ' ' || k === 'Escape')) { e.preventDefault(); G.summitAt = Math.min(G.summitAt, G.t - R1.sig.summit.dur * 0.88); st.events = st.events.filter((ev) => ev.fn !== endSummit); at(R1.sig.summit.dur * 0.12 + 0.05, endSummit); return; }
     if (G.mode !== 'play' || !s) return;
     if (s.kind === 'rhythm') {
-      if (k === ' ' || e.code === 'Space') { e.preventDefault(); if (s.phase === 'ready') runRhythm(true); else rhythmTap(); }
+      if (k === ' ' || e.code === 'Space') { e.preventDefault(); if (s.phase === 'ready') runRhythm(true); else rhythmTap(e.timeStamp); }
       else if (k === 'Enter' && s.phase === 'result') { e.preventDefault(); nextRhythm(); }
       else if (k === 'l' || k === 'L') runRhythm(false);
     } else if (s.kind === 'finger') { if (k === 'Enter') { e.preventDefault(); s.waitNext ? nextFinger() : checkFinger(); } else if (/^[1-9]$/.test(k) && R2.gems[+k - 1]) touchGem(+k - 1); }
@@ -825,6 +828,11 @@ function createGame(E) {
   }
 
   // ---------------------------------------------------------------- the painted HUD (on the stage's overlay layer)
+  // everything the captions show during Read Rhythms: they are drawn again only when this changes
+  function hudKey(t) {
+    const s = st.sub, busy = s && s.phase !== 'ready' && s.phase !== 'result';
+    return [st.stop, st.reach, st.hover, st.bpm, st.msg, st.msgKind, t < st.captionAt + 2.8 ? t : '', s && s.phase, busy ? Math.floor((now() - s.t0) / s.beat) : '', finalPct(), st.stopRes].join('|');
+  }
   function drawHud(ctx, t, W, H, { TITLE, OPEN_LINE, VERSION }) {
     st.btns = [];
     // the release number, small in the top-left corner on every screen
@@ -937,7 +945,7 @@ function createGame(E) {
   }
 
   return {
-    frame, pointer, keydown, drawHud, begin, toTitle, clock: now, startStop, showTerm: termScene, jumpTo, swipe,
+    frame, pointer, keydown, drawHud, hudKey, begin, toTitle, clock: now, startStop, showTerm: termScene, jumpTo, swipe,
     // for checking a chapter's ending without climbing: jump to the top island and play the summit
     toSummit() { audio(); resetJourney(); st.stop = NS - 1; G.island = NS - 1; G.tau = hold(NS - 1); G.mode = 'play'; leaveStop(NS - 1); },
     setInstrument(k) { st.inst = INST.find((i) => i.key === k) || st.inst; saved.inst = st.inst.key; persist(); toTitle(); },

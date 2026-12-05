@@ -3361,7 +3361,7 @@ async function stagePlan(games) {
 // The world, camera path, wisp, lettering and sound are the movie's. Where the movie played each game by itself on a
 // schedule, the player now plays it: the same props on each island take clicks, drags and taps.
 {
-  const VERSION = 36; // shown top left; add one for every release to the public site
+  const VERSION = 37; // shown top left; add one for every release to the public site
   window.GAME_VERSION = VERSION;
   const TITLE = 'Band Adventures';
   const OPEN_LINE = `Chapter ${CH.n}: ${CH.title}`;
@@ -4252,7 +4252,11 @@ function createGame(E) {
     return kit;
   }
   const now = () => (AC ? AC.currentTime - base + 0.015 : 0);
-  const toAmb = (audioT) => G.t + (audioT - now());               // an audio-clock time, as scene time
+  // an audio-clock time, as scene time, at the moment it is heard: the speakers play a little after the clock (outputLatency),
+  // and the scene clock moves only once a frame, so both clocks are read together at the start of each frame (see frame())
+  const heard = () => (AC && AC.outputLatency) || 0;
+  const pair = { g: 0, a: null };
+  const toAmb = (audioT) => (pair.a == null ? G.t + (audioT - now()) : pair.g + (audioT + heard() - pair.a));
   const snd = {
     play: (name, o = {}, t = now()) => kit && kit.play(name, t, o),
     pluck: (n, dur = 0.8, gain = 0.2, t = now()) => { if (!kit) return; const f = kit.hz(n); kit.tone(t, { f, type: 'triangle', dur: dur + 0.4, gain, a: 0.003, verb: 0.4, filter: 'lowpass', f2: 3200 }); kit.tone(t, { f: f * 2, type: 'sine', dur: dur * 0.5 + 0.15, gain: gain * 0.3, a: 0.002, verb: 0.35 }); kit.noise(t, { dur: 0.012, filter: 'highpass', f: 3500, gain: gain * 0.25 }); },
@@ -4687,13 +4691,16 @@ function createGame(E) {
     say(tapping ? `Count in: ${[1, 2, 3, 4].slice(0, cin).join(', ')}…` : 'Listen…');
     if (R1.sig) { R1.sig.flashAt = []; R1.sig.sweep = { t0: toAmb(t0), t1: toAmb(ts + total * beat), beat }; if (!tapping) s.onsets.forEach((o) => R1.sig.flashAt.push(toAmb(ts + o * beat))); }
     sig('onRhythm', { t0: toAmb(t0), ts: toAmb(ts), beat, cin, total, tapping, onsets: s.onsets.map((o) => toAmb(ts + o * beat)), accents: (s.accents || []).map((o) => toAmb(ts + o * beat)) });
-    for (let b = 0; b < cin; b++) { snd.play('tock', { gain: 0.55, f: b === 0 ? 1250 : 940 }, t0 + b * beat); snd.chime(b === 0 ? 'Bb5' : 'F5', 0.06, t0 + b * beat); R1.stoneAt[b] = toAmb(t0 + b * beat); const sp = R1.stones[b]; atAudio(t0 + b * beat - 0.12, () => wispTo(world(sp, 0, 0.75, 0.1), 0.12, 0.05)); }
+    for (let b = 0; b < cin; b++) { snd.play('tock', { gain: 0.55, f: b === 0 ? 1250 : 940 }, t0 + b * beat); snd.chime(b === 0 ? 'Bb5' : 'F5', 0.06, t0 + b * beat); R1.stoneAt[b] = toAmb(t0 + b * beat); }
     // the metronome under the rhythm: loud enough to hear over the drum, with the first beat of each bar a little brighter
     for (let b = 0; b < total; b++) { const one = b % (s.m || METER()) === 0; snd.play('tock', { gain: one ? 0.6 : 0.48, f: one ? 1100 : 880 }, ts + b * beat); }
     atAudio(ts - beat * 0.5, () => { if (tapping) { s.phase = 'tap'; say('Tap the drum (or Space) on every note!'); } });
+    // the wisp lands on each count-in stone and then on each note as it is heard; frame() places it by the audio clock
+    s.path = R1.stones.slice(0, cin).map((sp, b) => ({ at: t0 + b * beat, pos: world(sp, 0, 0.75, 0.1), lift: 0.05 }))
+      .concat(s.onsets.map((o, j) => ({ at: ts + o * beat, pos: world(R1.dyn, R1.sf.X(R1.notes[j].su), R1.sf.Y(2) + 0.5, 0.3), lift: 0.08 })));
+    s.from = WS.pos.clone();
     s.onsets.forEach((o, j) => {
       const tn = ts + o * beat, n = R1.notes[j];
-      atAudio(tn - 0.1, () => wispTo(world(R1.dyn, R1.sf.X(n.su), R1.sf.Y(2) + 0.5, 0.3), 0.12, 0.08));
       // a note nobody tapped turns red once its eighth-note window has passed
       if (tapping) atAudio(tn + beat / 2 + 0.02, () => { if (s.phase === 'tap' && !s.hit[j]) { tintTo(n.g.userData.mat, C.bad); set(n.g.userData.mat, 1); } });
       if (!tapping) { snd.play('thud', { gain: 0.5, f: 170 }, tn); snd.play('slap', { gain: 0.16 }, tn); snd.pluck(TONIC(), n.d * beat + 0.2, 0.2, tn); atAudio(tn, () => { set(n.g.userData.mat, 1); R1.tapAt.push(G.t); }); atAudio(tn + n.d * beat - 0.05, () => set(n.g.userData.mat, 0)); }
@@ -4707,7 +4714,7 @@ function createGame(E) {
     const s = st.sub; if (!s || s.kind !== 'rhythm') return false;
     audio(); drumHit();
     if (s.phase !== 'tap' && s.phase !== 'count') return false;
-    const late = (performance.now() - stamp) / 1000, tt = now() - (AC.outputLatency || 0) - (late > 0 && late < 1 ? late : 0);
+    const late = (performance.now() - stamp) / 1000, tt = now() - heard() - (late > 0 && late < 1 ? late : 0);
     if (tt < s.ts - s.beat * 0.5) return true;                       // still counting in
     const win = s.beat / 2;                                          // an eighth note early or late
     let bj = -1, be = 1e9;
@@ -5084,8 +5091,17 @@ function createGame(E) {
   }
 
   // ---------------------------------------------------------------- per frame
+  // during a rhythm the wisp hops to each stone or note so that it lands just as that beat is heard
+  function wispOnBeat(s) {
+    const a = now() - heard(), P = s.path, hop = Math.min(0.12, s.beat * 0.4);
+    let k = -1; while (k + 1 < P.length && P[k + 1].at - hop <= a) k++;
+    if (k < 0) return;
+    const p = P[k], e = K.ease.inOut(K.clamp((a - (p.at - hop)) / hop));
+    WS.free = false; WS.pos.copy(k ? P[k - 1].pos : s.from).lerp(p.pos, e); WS.pos.y += p.lift * Math.sin(e * Math.PI);
+  }
   function frame(t) {
-    G.t = t; ambient();
+    G.t = t; pair.g = t; pair.a = AC ? now() : null; ambient();
+    { const s = st.sub; if (s && s.kind === 'rhythm' && s.path && (s.phase === 'count' || s.phase === 'tap' || s.phase === 'listen')) wispOnBeat(s); }
     for (let i = 0; i < st.events.length; i++) { const e = st.events[i]; if (t >= e.t) { st.events.splice(i--, 1); e.fn(); } }
     if (st.fly) {
       const f = st.fly, k = f.keys, e = t - f.t0; let j = 1; while (j < k.length - 1 && e > k[j][0]) j++;

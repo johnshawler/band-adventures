@@ -98,6 +98,110 @@ function createGame(E) {
   }
   function setSound(on) { soundOn = on; saved.sound = on; persist(); if (outGain) outGain.gain.value = on ? 1 : 0; }
 
+  // ---------------------------------------------------------------- questions from the course backend (src/backend.js, docs/backend.md)
+  // With a student chosen on the test page, each climb asks the backend for its questions: for every game the course has at this
+  // level (Key Signatures has no backend type), one question per round. A question the game cannot show (an unknown term, a note with
+  // no fingering chart) leaves that island to the game's own. Each backend question's answer is saved with the climb (the state) and
+  // the level's snapshot: one entry per island that has a backend question, in climb order; the level is complete when all are answered.
+  const BK = { on: false, climb: 0, next: null, resume: null };
+  const KINDS = ['rhythm', 'play', 'write', 'read', 'terms'];   // the backend's question type for each game, in GAMES order
+  const SEQ = [null, 'finger', 'write', 'read', 'terms'];
+  const TERM_ALIAS = { double_bar: 'Double bar line', breath: 'Breath mark', pickup: 'Pick-up note', da_capo_al_fine: 'D.C. al Fine' };
+  const flat = (x) => String(x).toLowerCase().replace(/[^a-z]/g, '');
+  const termOf = (id) => { const nm = flat(TERM_ALIAS[id] || id), i = TERMS.findIndex((t) => flat(t) === nm); return i >= 0 ? i : null; };
+  // a backend rhythm ("q e e h", "dh", "qr", with ties between measures) as the game's bars, or null if the game cannot draw it here
+  function rhythmOf(q) {
+    const m = { '2/4': 2, '3/4': 3, '4/4': 4 }[q.meter], DUR = { w: 4, dh: 3, h: 2, dq: 1.5, q: 1, e: 0.5 };
+    if (!m || !Array.isArray(q.measures) || !q.measures.length) return null;
+    const bars = [];
+    for (const [bi, meas] of q.measures.entries()) {
+      const bar = []; let b = 0;
+      for (const tok of String(meas.sequence || '').trim().split(/\s+/)) {
+        const t = /^(w|dh|h|dq|q|e)(r?)$/.exec(tok); if (!t) return null;
+        const dot = t[1][0] === 'd' && t[1] !== 'd', kind = dot ? t[1][1] : t[1], rest = !!t[2];
+        if (dot && rest) return null;
+        bar.push(Object.assign({ at: b, dur: DUR[t[1]], kind, rest }, dot ? { dot: true } : {})); b += DUR[t[1]];
+      }
+      if (Math.abs(b - m) > 1e-6) return null;
+      // two eighth notes on one beat are a beamed pair; any other eighth note has a flag
+      bar.forEach((x, k) => { if (x.kind !== 'e' || x.rest || x.beam) return; const y = bar[k + 1]; if (x.at % 1 === 0 && y && y.kind === 'e' && !y.rest) { x.beam = 1; y.beam = 2; } else x.flag = true; });
+      if (meas.tied_to_next) { const a = bar[bar.length - 1]; if (a.rest || bi === q.measures.length - 1) return null; a.tie = true; }
+      bars.push(bar);
+    }
+    if (RH.eighths) return { m, bars };
+    // Chapters 1 and 2 draw two bars of 4/4 with wholes, halves and quarters
+    if (m !== 4 || bars.length !== 2 || bars.flat().some((x) => x.kind === 'e' || x.dot || x.tie)) return null;
+    return { m, bars: bars.map((bar) => bar.map((x) => ({ beat: x.at, d: x.dur, rest: x.rest }))) };
+  }
+  function shown(g, q) {
+    try {
+      if (!q || q.activity !== KINDS[g]) return null;
+      if (g === 0) return rhythmOf(q);
+      if (g === 4) return termOf(q.term);
+      const n = parseNote(q.note);
+      return g === 1 && (!st.inst.family || st.inst.fing[n.midi] == null) ? null : n;
+    } catch (e) { return null; }
+  }
+  // put a question set on the islands not yet played in this climb; sets[g][r] is game g's question for round r
+  function place(sets) {
+    let n = 0;
+    sets.forEach((list, g) => list.forEach((q, r) => {
+      const j = r * NG + g, v = j < NS && !st.began.has(j) ? shown(g, q) : null; if (v == null) return;
+      if (g === 0) st.rhy[r] = v; else st.seqs[SEQ[g]][r] = v;
+      st.bq[g][r] = q; n++;
+    }));
+    return n;
+  }
+  function fromBackend() {
+    if (!BK.on) return;
+    const climb = BK.climb, rs = BK.resume; BK.resume = null;
+    if (rs) {
+      // a saved climb, picked up where it stopped: its questions, and its answers so far
+      const n = place(rs.questions);
+      rs.results.forEach((r, j) => { if (r == null || j >= NS) return; st.stopRes[j] = r; const m = st.stopMarks[j], t = st.tallies[gameOf(j)]; m.c = r ? 1 : 0; m.n = 1; t.c += m.c; t.n++; st.reach = Math.max(st.reach, j); });
+      LINK.tell(`Picked up the saved climb: ${n} of ${NS} islands have backend questions.`);
+      return;
+    }
+    const p = BK.next || ask(); BK.next = null;
+    p.then((qs) => {
+      if (!qs || climb !== BK.climb) return;
+      const n = place(KINDS.map((k) => qs.filter((q) => q && q.activity === k)));
+      LINK.tell(`${n} of ${NS} islands have questions from the backend (level ${CH.n}).`);
+    });
+  }
+  function ask() {
+    const counts = {}; KINDS.forEach((k, g) => { if (BK.types.includes(k)) counts[k] = roundsOf(g); });
+    if (!Object.keys(counts).length) return Promise.resolve(null);
+    return LINK.questions(counts).catch((err) => { console.error('Backend questions:', err); LINK.tell(`The backend sent no questions (${err.message}), so this climb uses the game's own.`, true); return null; });
+  }
+  // the student's own instrument, by name
+  const instFor = (name) => INST.find((i) => flat(i.name) === flat(name) || flat(i.key) === flat(name)) || INST.find((i) => flat(i.name).includes(flat(name)));
+  LINK.session().then((s) => {
+    if (!s) return;
+    const inst = instFor(s.student.instrument_name || '');
+    if (!inst) { LINK.tell(`The game has no ${s.student.instrument_name}, so it uses its own questions and saves nothing.`, true); return; }
+    BK.on = true; BK.types = s.types;
+    if (st.inst !== inst) { st.inst = inst; if (G.mode === 'title') toTitle(); }
+    window.STUDENT_INST = inst.key; dispatchEvent(new CustomEvent('studentinstrument', { detail: inst.key }));
+    const rs = s.resume;
+    if (rs && rs.inst === inst.key && rs.ids.length === NS && rs.ids.every((id, j) => id === STAGES[j].id) && Array.isArray(rs.questions)) BK.resume = rs;
+    else BK.next = ask();
+    LINK.tell(`${s.student.name}: ${s.course.course_name}, ${inst.name}, level ${CH.n}.${BK.resume ? ' A saved climb will pick up where it stopped.' : ''}`);
+  });
+  // one answer to a backend question: saved with the climb so far and the level's snapshot
+  function report(j) {
+    const g = gameOf(j), q = BK.on && st.bq[g] && st.bq[g][lapOf(j)], ok = st.stopRes[j];
+    if (!q || ok == null) return;
+    let answer;
+    if (q.activity === 'rhythm') {
+      const b = st.sub && st.sub.barOk; if (!b || b.length !== q.measures.length) return;
+      answer = { activity: 'rhythm', meter: q.meter, measures: q.measures.map((x, i) => Object.assign({ measure_item_id: x.measure_item_id, correct: b[i] }, x.tied_to_next ? { tied_to_next: true } : {})) };
+    } else answer = { item_id: q.item_id, outcome: ok ? 'correct' : 'wrong' };
+    const ours = STAGES.map((_, k) => k).filter((k) => st.bq[gameOf(k)][lapOf(k)]), questions = ours.map((k) => (st.stopRes[k] == null ? null : !!st.stopRes[k]));
+    LINK.save({ chapter: CH.n, inst: st.inst.key, ids: STAGES.map((x) => x.id), questions: st.bq, results: st.stopRes.map((r) => (r == null ? null : !!r)) },
+      { level: CH.n, complete: questions.every((r) => r != null), questions }, answer);
+  }
+
   // ---------------------------------------------------------------- flow: title, flights, islands, the ending
   const at = (dt, fn) => st.events.push({ t: G.t + dt, fn });
   const atAudio = (audioT, fn) => st.events.push({ t: toAmb(audioT), fn });
@@ -126,13 +230,14 @@ function createGame(E) {
     st.tallies = GAMES.map(() => ({ c: 0, n: 0 })); st.skipped = GAMES.map(() => false); st.stopRes = new Array(NS).fill(null); st.stop = 0;
     st.stopMarks = Array.from({ length: NS }, () => ({ c: 0, n: 0 })); st.reach = 0;
     st.seqs = { finger: perRound(() => noteSeq(3)), write: perRound(() => noteSeq(3)), read: perRound(() => noteSeq(3)), terms: perRound(termSeq), keys: perRound(keySeq) }; st.rhythmPrev = '';
+    st.rhy = []; st.bq = GAMES.map(() => []); st.began = new Set(); BK.climb++;
     G.doneAt = new Array(NS).fill(-1); G.endTau = -1; G.finAt = null; G.summaryFade = 0;
     resetTiles(); GAMES.forEach((_, g) => placeProps(g, g));
     WS.free = false; WS.pos.copy(restOf(0));
   }
   function begin() {
     audio(); snd.gliss(['Bb3', 'D4', 'F4', 'Bb4', 'C5', 'D5', 'F5', 'Bb5'], 0.2, 0.08); snd.play('sparkle', { gain: 0.25 }, now() + 1.6); snd.gust(2.6, 0.1);
-    resetJourney();
+    resetJourney(); fromBackend();
     const k = startAt; startAt = 0;      // a chosen starting stage counts once; climbing again starts at the foot
     if (k) { for (let i = 0; i < k; i++) histAt(i); propsNear(k); wispTo(restOf(k), 3, 0.15); }
     flyTo(0.3, hold(k), 2.9 + 0.1 * k, () => startStop(k));
@@ -151,7 +256,7 @@ function createGame(E) {
   function startStop(j) {
     const g = gameOf(j);
     G.mode = 'play'; G.island = j; G.tau = hold(j); st.stop = j; st.q = lapOf(j); st.captionAt = G.t; say('');
-    st.reach = Math.max(st.reach, j); histAt(j); playing(j);
+    st.reach = Math.max(st.reach, j); st.began.add(j); histAt(j); playing(j);
     // the game two islands back is out of sight now: carry its props up to its next island
     if (j >= 2 && j - 2 + NG < NS) { tidy(gameOf(j - 2)); placeProps(gameOf(j - 2), j - 2 + NG); }
     wispTo(restOf(j), 0.6, 0.2); sig('onStop', j);
@@ -200,6 +305,7 @@ function createGame(E) {
   }
   function finishStop() {
     const j = st.stop; if (st.sub && st.sub.kind === 'done') return;
+    report(j);
     G.doneAt[j] = G.t; snd.play('sparkle', { gain: 0.42 }); snd.play('bell', { gain: 0.24, f: ['Bb5', 'C6', 'D6', 'Eb6', 'F6', 'G6'][gameOf(j)] });
     st.sub = { kind: 'done' };
     at(1.4, () => leaveStop(j));
@@ -255,11 +361,12 @@ function createGame(E) {
       if (out.length > 1 || Math.random() < 0.3) return out;
     }
   }
-  function setupRhythm() { st.sub = { kind: 'rhythm', phase: 'ready', prev: st.rhythmPrev }; RH.eighths ? newRhythmG() : newRhythm(); }
+  function setupRhythm() { st.sub = { kind: 'rhythm', phase: 'ready', prev: st.rhythmPrev, given: st.rhy[st.q] || null }; RH.eighths ? newRhythmG() : newRhythm(); }
   function newRhythm() {
     const s = st.sub, clef = st.inst.clef; let r;
     const sounded = (rr) => rr[0].concat(rr[1]).filter((n) => !n.rest).length, pairs = (rr) => rr[0].concat(rr[1]).filter((n) => n.pair).length;
-    do { r = [genBar(), genBar()]; } while (JSON.stringify(r) === s.prev || (r[0].length === 1 && r[1].length === 1) || sounded(r) < 3 || r[0][0].rest || (CH.rhythm.eighths && pairs(r) < 1));
+    if (s.given) r = JSON.parse(JSON.stringify(s.given.bars));   // the backend's rhythm
+    else do { r = [genBar(), genBar()]; } while (JSON.stringify(r) === s.prev || (r[0].length === 1 && r[1].length === 1) || sounded(r) < 3 || r[0][0].rest || (CH.rhythm.eighths && pairs(r) < 1));
     s.prev = st.rhythmPrev = JSON.stringify(r); s.r = r; s.phase = 'ready'; s.taps = [];
     clear(R1.dyn); R1.notes = []; R1.tapAt = []; R1.stoneAt = [-9, -9, -9, -9];
     putClef(R1.sf, clef, R1.dyn);
@@ -311,10 +418,11 @@ function createGame(E) {
   const WID = (x) => (x.kind === 'w' ? 3.2 : x.beam ? 1.65 : x.kind === 'e' ? 1.75 : x.dot ? (x.kind === 'h' ? 3.0 : 2.45) : x.kind === 'h' ? 2.6 : 1.85);
   const METER = () => RH.meter || 4, BARS = (m) => (m === 3 ? 3 : 8 / m);
   function newRhythmG() {
-    const s = st.sub, clef = st.inst.clef, m = METER(), nb = BARS(m), need = RH.need || [];
+    const s = st.sub, clef = st.inst.clef, m = s.given ? s.given.m : METER(), nb = s.given ? s.given.bars.length : BARS(m), need = RH.need || [];
     const has = (rr, f) => rr.flat().some(f);
     let r, tries = 0;
-    for (;;) {
+    if (s.given) { r = JSON.parse(JSON.stringify(s.given.bars)); if (RH.accents) shuffle(r.flat().filter((x) => !x.rest)).slice(0, 2).forEach((x) => { x.accent = true; }); }   // the backend's rhythm
+    else for (;;) {
       r = Array.from({ length: nb }, () => genBarG(m));
       if (RH.ties) for (let i = 0; i < nb - 1; i++) { const a = r[i][r[i].length - 1], b = r[i + 1][0]; if (!a.rest && !b.rest && a.kind !== 'e' && b.kind !== 'e' && !a.dot && Math.random() < 0.55) a.tie = true; }
       if (RH.accents) shuffle(r.flat().filter((x) => !x.rest)).slice(0, 2).forEach((x) => { x.accent = true; });
@@ -328,7 +436,7 @@ function createGame(E) {
       if (need.includes('er') && !has(r, (x) => x.rest && x.kind === 'e')) continue;
       break;
     }
-    s.prev = st.rhythmPrev = JSON.stringify(r); s.r = r; s.phase = 'ready'; s.taps = []; s.cin = m === 3 ? 3 : 4; s.total = nb * m;
+    s.prev = st.rhythmPrev = JSON.stringify(r); s.r = r; s.phase = 'ready'; s.taps = []; s.cin = m === 3 ? 3 : 4; s.total = nb * m; s.m = m;
     // the staff is drawn afresh each time, as large as the two (or three, or four) bars allow
     const nat = r.map((bar) => 1.3 + bar.reduce((q, x) => q + WID(x), 0)), sumNat = nat.reduce((a, b) => a + b, 0);
     const RS = Math.min(0.92, 4.3 / (U * (5.75 + sumNat))), total = 4.3 / (U * RS), free = total - 5.75 - sumNat;
@@ -368,14 +476,14 @@ function createGame(E) {
     if (s.phase === 'result') return;
     audio();
     const beat = 60 / st.bpm, t0 = now() + 0.4, cin = s.cin || CIN(), total = s.total || 8, ts = t0 + cin * beat;
-    s.phase = tapping ? 'count' : 'listen'; s.t0 = t0; s.ts = ts; s.beat = beat; s.taps = []; s.tapping = tapping; s.hit = s.onsets.map(() => false); s.extra = 0;
+    s.phase = tapping ? 'count' : 'listen'; s.t0 = t0; s.ts = ts; s.beat = beat; s.taps = []; s.tapping = tapping; s.hit = s.onsets.map(() => false); s.extra = 0; s.extraBars = [];
     R1.notes.forEach((n) => { tintTo(n.g.userData.mat, C.lit); set(n.g.userData.mat, 0); });
     say(tapping ? `Count in: ${[1, 2, 3, 4].slice(0, cin).join(', ')}…` : 'Listen…');
     if (R1.sig) { R1.sig.flashAt = []; R1.sig.sweep = { t0: toAmb(t0), t1: toAmb(ts + total * beat), beat }; if (!tapping) s.onsets.forEach((o) => R1.sig.flashAt.push(toAmb(ts + o * beat))); }
     sig('onRhythm', { t0: toAmb(t0), ts: toAmb(ts), beat, cin, total, tapping, onsets: s.onsets.map((o) => toAmb(ts + o * beat)), accents: (s.accents || []).map((o) => toAmb(ts + o * beat)) });
     for (let b = 0; b < cin; b++) { snd.play('tock', { gain: 0.55, f: b === 0 ? 1250 : 940 }, t0 + b * beat); snd.chime(b === 0 ? 'Bb5' : 'F5', 0.06, t0 + b * beat); R1.stoneAt[b] = toAmb(t0 + b * beat); const sp = R1.stones[b]; atAudio(t0 + b * beat - 0.12, () => wispTo(world(sp, 0, 0.75, 0.1), 0.12, 0.05)); }
     // the metronome under the rhythm: loud enough to hear over the drum, with the first beat of each bar a little brighter
-    for (let b = 0; b < total; b++) { const one = b % METER() === 0; snd.play('tock', { gain: one ? 0.6 : 0.48, f: one ? 1100 : 880 }, ts + b * beat); }
+    for (let b = 0; b < total; b++) { const one = b % (s.m || METER()) === 0; snd.play('tock', { gain: one ? 0.6 : 0.48, f: one ? 1100 : 880 }, ts + b * beat); }
     atAudio(ts - beat * 0.5, () => { if (tapping) { s.phase = 'tap'; say('Tap the drum (or Space) on every note!'); } });
     s.onsets.forEach((o, j) => {
       const tn = ts + o * beat, n = R1.notes[j];
@@ -400,13 +508,15 @@ function createGame(E) {
     s.onsets.forEach((o, j) => { const e = tt - (s.ts + o * s.beat); if (!s.hit[j] && Math.abs(e) <= win + 1e-6 && Math.abs(e) < Math.abs(be)) { be = e; bj = j; } });
     s.taps.push(tt);
     if (bj >= 0) { if (R1.sig) R1.sig.flashAt.push(G.t); s.hit[bj] = true; const m = R1.notes[bj].g.userData.mat; tintTo(m, C.good); set(m, 1); snd.pluck(TONIC(), 0.3, 0.12); }
-    else { s.extra++; say(`Extra tap (${s.extra}). Tap only where a note starts.`, 'bad'); }
+    else { s.extra++; s.extraBars.push(Math.floor((tt - s.ts) / s.beat / (s.m || 4))); say(`Extra tap (${s.extra}). Tap only where a note starts.`, 'bad'); }
     return true;
   }
   function gradeRhythm() {
     const s = st.sub, N = s.onsets.length, hits = s.hit.filter(Boolean).length, extra = s.extra;
     s.onsets.forEach((o, j) => { const m = R1.notes[j].g.userData.mat; tintTo(m, s.hit[j] ? C.good : C.bad); set(m, 1); });
     const ok = hits === N && extra === 0;
+    // each bar on its own, for the backend: every note in it tapped in time, and no extra tap in it
+    const m = s.m || 4; s.barOk = Array.from({ length: Math.round((s.total || 8) / m) }, (_, b) => s.onsets.every((o, j) => Math.floor(o / m + 1e-9) !== b || s.hit[j]) && !s.extraBars.includes(b));
     mark(hits, N + extra); st.stopRes[st.stop] = ok; ok ? snd.right() : snd.wrong();
     s.phase = 'result';
     const wait = 1.8;

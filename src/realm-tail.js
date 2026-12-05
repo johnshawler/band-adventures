@@ -30,6 +30,9 @@ if (!MAP) try {
   // chapters: picking one reloads the page on it (each chapter builds its own world)
   chSel.value = CH.n;
   sel.addEventListener('change', () => { GAME.setInstrument(sel.value); canvas.focus(); });
+  // a test student plays their own instrument (src/backend.js)
+  const own = (k) => { sel.value = k; sel.disabled = true; sel.title = 'The test student\'s instrument'; };
+  if (window.STUDENT_INST) own(window.STUDENT_INST); addEventListener('studentinstrument', (e) => own(e.detail));
   const syncSnd = () => { bSnd.setAttribute('aria-pressed', String(GAME.sound)); bSnd.textContent = GAME.sound ? 'Sound on' : 'Sound off'; };
   bSnd.addEventListener('click', () => { GAME.setSound(!GAME.sound); syncSnd(); }); syncSnd();
   bRestart.addEventListener('click', () => { GAME.toTitle(); canvas.focus(); });

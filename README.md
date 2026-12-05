@@ -45,6 +45,7 @@ Play it at https://johnshawler.github.io/band-adventures/ or https://johnshawler
 - After editing anything in `src/`, run `python3 build.py` to rebuild `index.html`.
 - To release, run `python3 release.py "What changed for the player"`. It adds one to `VERSION`, rebuilds, commits, pushes, and waits until both addresses serve the new version.
 - johnshawler.com/band/ is the Cloudflare Worker in `deploy/johnshawler-com/`. It passes through the GitHub Pages build, so releases need no redeploy; run `npx wrangler deploy` in that folder only when the Worker's own code changes.
+- The course backend is described in [docs/backend.md](docs/backend.md). On the test page, choosing a test student makes each climb take its questions from the backend (the chapter is the course level) and save every answer to that student's playthrough; a climb left part-way picks up where it stopped. The connection is `src/backend.js`, and the game's side of it (which question goes on which island) is in `src/realm-play.js`. Reset progress on the test page deletes the student's saved playthrough; their learning history stays.
 - Backend work happens on the `test` branch and shows at https://johnshawler.com/band/test/. Publish it with `python3 publish-test.py "What changed"`. Merge `test` into `main`, then release, to bring it to the real game.
 - Both scripts add each published change to the [project board](https://github.com/users/johnshawler/projects/1): In Progress while it is only on the test page, Done once it is in the real game.
 

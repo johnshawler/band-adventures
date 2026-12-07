@@ -142,7 +142,8 @@ function createGame(E) {
       if (!q || q.activity !== KINDS[g]) return null;
       if (g === 0) return rhythmOf(q);
       if (g === 4) return termOf(q.term);
-      const n = parseNote(q.note);
+      // the backend writes sharps as Fs4; flats already come as Bb4
+      const n = parseNote(String(q.note).replace(/^([A-G])s(?=-?\d$)/, '$1#'));
       return g === 1 && (!st.inst.family || st.inst.fing[n.midi] == null) ? null : n;
     } catch (e) { return null; }
   }

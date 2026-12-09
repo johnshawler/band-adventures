@@ -6,7 +6,7 @@
 Builds the test page, checks the script parses, commits and pushes the test branch, deploys the test page's Worker, then
 waits until the address serves exactly this build and adds the change to the project board.
 """
-import os, subprocess, sys, time
+import os, re, subprocess, sys, time
 import board
 from release import HERE, build, fetch, git, read
 
@@ -29,7 +29,9 @@ def main():
     git('push', '-q', 'origin', 'HEAD:test')
     subprocess.run(['npx', '-y', 'wrangler@latest', 'deploy'], cwd=os.path.join(HERE, 'deploy', 'test-page'), check=True, stdout=subprocess.DEVNULL)
     want, start = read(os.path.join(HERE, PAGE)), time.time()
-    while fetch(URL) != want:
+    # the Worker adds the Game menu (deploy/test-page/src/index.js) before </body>; compare the page without it
+    served = lambda: re.sub(r"<script>\(\(\) => \{\n  const GAMES = .*?</script>", '', fetch(URL), flags=re.S)
+    while served() != want:
         if time.time() - start > 120:
             sys.exit('Deployed, but the address still serves an older build after 2 minutes.')
         time.sleep(3)

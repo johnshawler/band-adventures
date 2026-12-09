@@ -1,5 +1,23 @@
 // johnshawler.com/band/test/: the game with the development controls, built from the test branch into page.html.
+// ?game=orchestra and ?game=theory serve Orchestra Adventures' and Music Theory Adventures' own test pages here instead,
+// fetched fresh from johnshawler.com/orchestra/test/ and /theory/test/. Every one of the three gets a Game menu in its test
+// controls, to switch between them; each reads the backend's guide as it loads, the single source of truth for all three.
 import page from './page.html';
+const OTHER = { orchestra: 'https://johnshawler.com/orchestra/test/', theory: 'https://johnshawler.com/theory/test/' };
+const MENU = `<script>(() => {
+  const GAMES = [['band', 'Band Adventures'], ['orchestra', 'Orchestra Adventures'], ['theory', 'Music Theory Adventures']];
+  const here = new URLSearchParams(location.search).get('game') || 'band';
+  const add = () => {
+    const bar = document.querySelector('.bar.dev'); if (!bar) { setTimeout(add, 50); return; }
+    const label = document.createElement('label'), sel = document.createElement('select');
+    sel.id = 'game'; label.htmlFor = 'game'; label.append('Game ', sel);
+    GAMES.forEach(([k, n]) => sel.add(new Option(n, k))); sel.value = here; bar.prepend(label);
+    // another game opens on its own map, with its own test students
+    sel.addEventListener('change', () => { const u = new URL(location.pathname, location.origin); if (sel.value !== 'band') u.searchParams.set('game', sel.value); location.href = u.toString(); });
+  };
+  add();
+})();</script>`;
+const withMenu = (res) => new HTMLRewriter().on('body', { element(e) { e.append(MENU, { html: true }); } }).transform(res);
 // The test backend's users list, passed on while the sandbox sends a header browsers refuse (see src/dev-students.html).
 // Only this exact address, only reading, and nothing of the visitor's request is sent along.
 const USERS = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/api/users.php';
@@ -16,6 +34,12 @@ export default {
       return users.status === 200 ? send(200, 'application/json', users.body) : send(502, 'text/plain', 'The test backend did not answer.');
     }
     if (url.pathname !== '/band/test/' && url.pathname !== '/band/test/index.html') return send(404, 'text/plain', 'Not found');
-    return send(200, 'text/html', page);
+    const other = OTHER[url.searchParams.get('game')];
+    if (other) {
+      const r = await fetch(other, { cache: 'no-store' });
+      if (r.status !== 200) return send(502, 'text/plain', 'That game\'s test page did not answer.');
+      return withMenu(send(200, 'text/html', r.body));
+    }
+    return withMenu(send(200, 'text/html', page));
   },
 };

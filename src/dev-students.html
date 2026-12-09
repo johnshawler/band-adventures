@@ -45,7 +45,8 @@ window.BACKEND = { student: null, studentId: null, getPlan: () => null };
     if (!api) throw new Error("the backend's guide could not be read");
     host = new URL(api).host; return get(api + 'users.php');
   }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((users) => {
-    const students = users.filter((u) => u.role === 'student');
+    // Band Adventures' own students (the Game menu above opens the other games, with theirs)
+    const all = users.filter((u) => u.role === 'student'), band = all.filter((u) => /band/i.test(u.course_name || '')), students = band.length ? band : all;
     sel.replaceChildren();
     if (!students.length) { option('', 'None'); say('The backend answered, but it has no students to choose from.', true); return; }
     option('', 'Choose…'); students.forEach((u) => option(u.id, u.name)); sel.disabled = false;

@@ -7,6 +7,20 @@
 // (or promise) { stages: 12, start: 'ch3-write-notes-2' }, either part optional. ?stages= and ?stage= in the address win over
 // it, for testing. With neither, or if the backend fails or takes over 4 seconds, a climb is three rounds of every game.
 const STAGES_MAX = 24;
+// Which games a climb plays, as indices into GAMES. The course backend's guide (src/backend.js) is the single source of
+// truth: the chapter's level lists its question types, and the climb plays only the games for those (Key Signatures is no
+// backend type, so it is left out). The level is the test student's course's, or on a page without one this game's own
+// course's. If the backend fails or takes over 4 seconds, or the level offers none of these types, every game.
+const KIND_OF = { 'read-rhythms': 'rhythm', fingering: 'play', 'write-notes': 'write', 'read-notes': 'read', terms: 'terms' };
+async function playedGames(games) {
+  const all = games.map((_, i) => i);
+  if (!params.has('ch')) return all;
+  let types = null;
+  try { types = await Promise.race([LINK.levelTypes(), new Promise((r) => setTimeout(r, 4000))]); } catch (err) { console.error('Played games:', err); }
+  if (!Array.isArray(types)) return all;
+  const on = all.filter((i) => types.includes(KIND_OF[games[i].key]));
+  return on.length ? on : all;
+}
 async function stagePlan(games) {
   let plan = null; const B = window.BACKEND;
   // a climb saved on the backend (src/backend.js) part-way through comes back with its own length, at its first unanswered stage

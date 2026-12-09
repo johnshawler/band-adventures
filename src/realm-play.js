@@ -1,6 +1,6 @@
 // ================================================================ the game: rules, sound, input and the painted HUD
 function createGame(E) {
-  const { G, T, NS, PLAN, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, gly, text, clear, pickable, picks, add, group, box, cylZ, M, C, U, PY, CINZEL, CINZEL_B, wispTo, restOf, WS, bump } = E;
+  const { G, T, NS, PLAN, GAMES, PLAYED, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, gly, text, clear, pickable, picks, add, group, box, cylZ, M, C, U, PY, CINZEL, CINZEL_B, wispTo, restOf, WS, bump } = E;
   const LET = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 }, SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const parseNote = (n) => { const m = /^([A-G])(#|b)?(-?\d)$/.exec(n), acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0, oct = +m[3];
     return { name: n, letter: m[1], acc, oct, step: LET[m[1]] + 7 * oct, midi: 12 * (oct + 1) + SEMI[m[1]] + acc }; };
@@ -102,7 +102,7 @@ function createGame(E) {
   }
   function setSound(on) { soundOn = on; saved.sound = on; persist(); if (outGain) outGain.gain.value = on ? 1 : 0; }
 
-  // ---------------------------------------------------------------- questions from the course backend (src/backend.js, docs/backend.md)
+  // ---------------------------------------------------------------- questions from the course backend (src/backend.js; the backend's guide is linked from docs/backend.md)
   // With a student chosen on the test page, each climb asks the backend for its questions: for every game the course has at this
   // level (Key Signatures has no backend type), one question per round. A question the game cannot show (an unknown term, a note with
   // no fingering chart) leaves that island to the game's own. Each backend question's answer is saved with the climb (the state) and
@@ -114,28 +114,41 @@ function createGame(E) {
   const flat = (x) => String(x).toLowerCase().replace(/[^a-z]/g, '');
   const termOf = (id) => { const nm = flat(TERM_ALIAS[id] || id), i = TERMS.findIndex((t) => flat(t) === nm); return i >= 0 ? i : null; };
   // a backend rhythm ("q e e h", "dh", "qr", with ties between measures) as the game's bars, or null if the game cannot draw it here
+  // A rhythm in the backend's notation (its guide, linked from src/backend.js): each token is a duration, w h q e or s, with an
+  // r after it for a rest (wr is a whole bar's rest in any meter), d before it for a dot (below a whole note), and 3 after it
+  // for an eighth- or quarter-note triplet. It becomes the game's bars, { m, bars, old }: old is the same in the simpler form
+  // Chapters 1 and 2 draw (two bars of 4/4 with wholes, halves and quarters), or null when it needs the full staff.
   function rhythmOf(q) {
-    const m = { '2/4': 2, '3/4': 3, '4/4': 4 }[q.meter], DUR = { w: 4, dh: 3, h: 2, dq: 1.5, q: 1, e: 0.5 };
+    const m = { '2/4': 2, '3/4': 3, '4/4': 4 }[q.meter], BASE = { w: 4, h: 2, q: 1, e: 0.5, s: 0.25 };
     if (!m || !Array.isArray(q.measures) || !q.measures.length) return null;
     const bars = [];
     for (const [bi, meas] of q.measures.entries()) {
       const bar = []; let b = 0;
       for (const tok of String(meas.sequence || '').trim().split(/\s+/)) {
-        const t = /^(w|dh|h|dq|q|e)(r?)$/.exec(tok); if (!t) return null;
-        const dot = t[1][0] === 'd' && t[1] !== 'd', kind = dot ? t[1][1] : t[1], rest = !!t[2];
-        if (dot && rest) return null;
-        bar.push(Object.assign({ at: b, dur: DUR[t[1]], kind, rest }, dot ? { dot: true } : {})); b += DUR[t[1]];
+        const t = /^(d?)([whqes])(r?)(3?)$/.exec(tok); if (!t) return null;
+        const dot = !!t[1], kind = t[2], rest = !!t[3], trip = !!t[4];
+        if ((dot && (kind === 'w' || trip)) || (trip && kind !== 'e' && kind !== 'q')) return null;
+        const dur = kind === 'w' && rest ? m : BASE[kind] * (dot ? 1.5 : 1) * (trip ? 2 / 3 : 1);
+        bar.push(Object.assign({ at: b, dur, kind, rest }, dot ? { dot: true } : {}, trip ? { trip: true } : {})); b += dur;
       }
       if (Math.abs(b - m) > 1e-6) return null;
-      // two eighth notes on one beat are a beamed pair; any other eighth note has a flag
-      bar.forEach((x, k) => { if (x.kind !== 'e' || x.rest || x.beam) return; const y = bar[k + 1]; if (x.at % 1 === 0 && y && y.kind === 'e' && !y.rest) { x.beam = 1; y.beam = 2; } else x.flag = true; });
+      beamBar(bar);
       if (meas.tied_to_next) { const a = bar[bar.length - 1]; if (a.rest || bi === q.measures.length - 1) return null; a.tie = true; }
       bars.push(bar);
     }
-    if (RH.eighths) return { m, bars };
-    // Chapters 1 and 2 draw two bars of 4/4 with wholes, halves and quarters
-    if (m !== 4 || bars.length !== 2 || bars.flat().some((x) => x.kind === 'e' || x.dot || x.tie)) return null;
-    return { m, bars: bars.map((bar) => bar.map((x) => ({ beat: x.at, d: x.dur, rest: x.rest }))) };
+    const plain = m === 4 && bars.length === 2 && bars.flat().every((x) => 'whq'.includes(x.kind) && !x.dot && !x.tie && !x.trip);
+    return { m, bars, old: plain ? bars.map((bar) => bar.map((x) => ({ beat: x.at, d: x.dur, rest: x.rest }))) : null };
+  }
+  // notes shorter than a quarter (eighths, sixteenths, eighth triplets) that follow each other within one beat are beamed
+  // (beam 1 starts a group, 2 continues it); one on its own has a flag (two for a sixteenth)
+  function beamBar(bar) {
+    const short = (x) => x && !x.rest && (x.kind === 'e' || x.kind === 's'), beat = (x) => Math.floor(x.at + 1e-6);
+    for (let k = 0; k < bar.length;) {
+      if (!short(bar[k])) { k++; continue; }
+      let e = k + 1; while (short(bar[e]) && beat(bar[e]) === beat(bar[k])) e++;
+      if (e - k === 1) bar[k].flag = true; else for (let i = k; i < e; i++) bar[i].beam = i === k ? 1 : 2;
+      k = e;
+    }
   }
   function shown(g, q) {
     try {
@@ -151,7 +164,7 @@ function createGame(E) {
   function place(sets) {
     let n = 0;
     sets.forEach((list, g) => list.forEach((q, r) => {
-      const j = r * NG + g, v = j < NS && !st.began.has(j) ? shown(g, q) : null; if (v == null) return;
+      const p = posOf(g), j = r * NP + p, v = p >= 0 && j < NS && !st.began.has(j) ? shown(g, q) : null; if (v == null) return;
       if (g === 0) st.rhy[r] = v; else st.seqs[SEQ[g]][r] = v;
       st.bq[g][r] = q; n++;
     }));
@@ -175,7 +188,7 @@ function createGame(E) {
     });
   }
   function ask() {
-    const counts = {}; KINDS.forEach((k, g) => { if (BK.types.includes(k)) counts[k] = roundsOf(g); });
+    const counts = {}; KINDS.forEach((k, g) => { if (posOf(g) >= 0 && BK.types.includes(k)) counts[k] = roundsOf(g); });
     if (!Object.keys(counts).length) return Promise.resolve(null);
     return LINK.questions(counts).catch((err) => { console.error('Backend questions:', err); LINK.tell(`The backend sent no questions (${err.message}), so this climb uses the game's own.`, true); return null; });
   }
@@ -214,8 +227,9 @@ function createGame(E) {
   // a flight is a list of [seconds, story time] keys; story time moves straight between them, the camera path does the easing
   function flyTo(from, to, dur, then) { flyPath([[0, from], [dur, to]], then); }
   function flyPath(keys, then) { G.mode = 'fly'; st.fly = { keys, t0: G.t, then }; }
-  const NG = GAMES.length, gameOf = (j) => j % NG, lapOf = (j) => Math.floor(j / NG);
-  const ROUNDS = Math.ceil(NS / NG), roundsOf = (g) => Math.ceil((NS - g) / NG);   // a short last round leaves some games one fewer
+  // island j plays game PLAYED[j % NP] (an index into GAMES) in round floor(j / NP); posOf(g) is game g's place in each round
+  const NP = PLAYED.length, posOf = (g) => PLAYED.indexOf(g), gameOf = (j) => PLAYED[j % NP], lapOf = (j) => Math.floor(j / NP);
+  const ROUNDS = Math.ceil(NS / NP), roundsOf = (g) => Math.ceil((NS - posOf(g)) / NP);   // a short last round leaves some games one fewer
   const STAGES = window.STAGES = isl.map((_, j) => ({ id: `ch${CH.n}-${GAMES[gameOf(j)].key}-${lapOf(j) + 1}`, chapter: CH.n, game: GAMES[gameOf(j)].name, round: lapOf(j) + 1, number: j + 1, count: NS }));
   const tell = (name, detail) => dispatchEvent(new CustomEvent(name, { detail }));
   const playing = (j) => { window.STAGE = j == null ? null : STAGES[j]; tell('stagechange', window.STAGE); };
@@ -237,7 +251,7 @@ function createGame(E) {
     st.seqs = { finger: perRound(() => noteSeq(3)), write: perRound(() => noteSeq(3)), read: perRound(() => noteSeq(3)), terms: perRound(termSeq), keys: perRound(keySeq) }; st.rhythmPrev = '';
     st.rhy = []; st.bq = GAMES.map(() => []); st.began = new Set(); BK.climb++;
     G.doneAt = new Array(NS).fill(-1); G.endTau = -1; G.finAt = null; G.summaryFade = 0;
-    resetTiles(); GAMES.forEach((_, g) => placeProps(g, g));
+    resetTiles(); PLAYED.forEach((g, k) => placeProps(g, k));
     WS.free = false; WS.pos.copy(restOf(0));
   }
   function begin() {
@@ -257,13 +271,11 @@ function createGame(E) {
     if (g === 4) { clear(R5.dyn); R5.hlMats = []; tiles.forEach((tb) => { tintTo(tb.userData.mat, C.lit); set(tb.userData.mat, 0); }); }
   }
   // each game's props go to the island where it is played next from island k
-  const propsNear = (k) => { const s0 = Math.max(0, k - 1); GAMES.forEach((_, g) => { tidy(g); let i = s0 + (((g - s0) % NG) + NG) % NG; if (i >= NS) i -= NG; placeProps(g, i); }); };
+  const propsNear = (k) => { const s0 = Math.max(0, k - 1); PLAYED.forEach((g, p) => { tidy(g); let i = s0 + (((p - s0) % NP) + NP) % NP; if (i >= NS) i -= NP; placeProps(g, i); }); };
   function startStop(j) {
     const g = gameOf(j);
     G.mode = 'play'; G.island = j; G.tau = hold(j); st.stop = j; st.q = lapOf(j); st.captionAt = G.t; say('');
     st.reach = Math.max(st.reach, j); st.began.add(j); histAt(j); playing(j);
-    // the game two islands back is out of sight now: carry its props up to its next island
-    if (j >= 2 && j - 2 + NG < NS) { tidy(gameOf(j - 2)); placeProps(gameOf(j - 2), j - 2 + NG); }
     wispTo(restOf(j), 0.6, 0.2); sig('onStop', j);
     [setupRhythm, setupFinger, setupWrite, setupRead, setupTerms, setupKeys][g]();
   }
@@ -320,6 +332,8 @@ function createGame(E) {
     if (st.stop !== j) return;
     st.sub = null; say(''); sig('onLeave', j);
     if (j < NS - 1) {
+      // the game played two islands up was last played behind, out of sight: its props go ahead to that island before it comes into view
+      const k = j + 2; if (NP > 2 && k < NS && k >= NP) { tidy(gameOf(k)); placeProps(gameOf(k), k); }
       const runs = [['F4', 'G4', 'Bb4', 'C5', 'D5', 'F5', 'G5'], ['G4', 'Bb4', 'C5', 'D5', 'F5', 'G5', 'Bb5'], ['Bb4', 'C5', 'D5', 'F5', 'G5', 'Bb5', 'C6'], ['C5', 'D5', 'F5', 'G5', 'Bb5', 'C6', 'D6']];
       snd.gust(1.1, 0.12); snd.gliss(runs[j % 4], 0.085, 0.07, now() + 0.5);
       flyPath([[0, G.tau], [0.6, T.leave[j]], [2.8, T.arrive[j + 1]], [3.4, hold(j + 1)]], () => startStop(j + 1));
@@ -366,13 +380,15 @@ function createGame(E) {
       if (out.length > 1 || Math.random() < 0.3) return out;
     }
   }
-  function setupRhythm() { st.sub = { kind: 'rhythm', phase: 'ready', prev: st.rhythmPrev, given: st.rhy[st.q] || null }; RH.eighths ? newRhythmG() : newRhythm(); }
+  // Chapters 1 and 2 draw on the scroll's own staff, unless the backend's rhythm needs more (eighths, dots, ties, other meters)
+  function setupRhythm() { const given = st.rhy[st.q] || null; st.sub = { kind: 'rhythm', phase: 'ready', prev: st.rhythmPrev, given }; RH.eighths || (given && !given.old) ? newRhythmG() : newRhythm(); }
   function newRhythm() {
     const s = st.sub, clef = st.inst.clef; let r;
     const sounded = (rr) => rr[0].concat(rr[1]).filter((n) => !n.rest).length, pairs = (rr) => rr[0].concat(rr[1]).filter((n) => n.pair).length;
-    if (s.given) r = JSON.parse(JSON.stringify(s.given.bars));   // the backend's rhythm
+    if (s.given) r = JSON.parse(JSON.stringify(s.given.old));   // the backend's rhythm
     else do { r = [genBar(), genBar()]; } while (JSON.stringify(r) === s.prev || (r[0].length === 1 && r[1].length === 1) || sounded(r) < 3 || r[0][0].rest || (CH.rhythm.eighths && pairs(r) < 1));
     s.prev = st.rhythmPrev = JSON.stringify(r); s.r = r; s.phase = 'ready'; s.taps = [];
+    clear(R1.dynRoot); R1.face.visible = true; R1.dyn = R1.faceDyn; R1.sf = R1.faceSf;   // back on the scroll's own staff
     clear(R1.dyn); R1.notes = []; R1.tapAt = []; R1.stoneAt = [-9, -9, -9, -9];
     putClef(R1.sf, clef, R1.dyn);
     const mid = fromStep(BOTTOM[clef] + 4);
@@ -420,7 +436,8 @@ function createGame(E) {
     }
   }
   // how much room each symbol wants, in staff spaces
-  const WID = (x) => (x.kind === 'w' ? 3.2 : x.beam ? 1.65 : x.kind === 'e' ? 1.75 : x.dot ? (x.kind === 'h' ? 3.0 : 2.45) : x.kind === 'h' ? 2.6 : 1.85);
+  const WID = (x) => (x.kind === 'w' ? 3.2 : x.kind === 's' ? (x.beam ? 1.35 : 1.6) + (x.dot ? 0.4 : 0) : x.kind === 'e' ? (x.beam ? 1.65 : 1.75) + (x.dot ? 0.5 : 0)
+    : x.dot ? (x.kind === 'h' ? 3.0 : 2.45) : x.kind === 'h' ? 2.6 : 1.85);
   const METER = () => RH.meter || 4, BARS = (m) => (m === 3 ? 3 : 8 / m);
   function newRhythmG() {
     const s = st.sub, clef = st.inst.clef, m = s.given ? s.given.m : METER(), nb = s.given ? s.given.bars.length : BARS(m), need = RH.need || [];
@@ -445,7 +462,7 @@ function createGame(E) {
     // the staff is drawn afresh each time, as large as the two (or three, or four) bars allow
     const nat = r.map((bar) => 1.3 + bar.reduce((q, x) => q + WID(x), 0)), sumNat = nat.reduce((a, b) => a + b, 0);
     const RS = Math.min(0.92, 4.3 / (U * (5.75 + sumNat))), total = 4.3 / (U * RS), free = total - 5.75 - sumNat;
-    clear(R1.dynRoot); const st0 = new THREE.Group(); st0.scale.setScalar(RS); R1.dynRoot.add(st0);
+    R1.face.visible = false; clear(R1.dynRoot); const st0 = new THREE.Group(); st0.scale.setScalar(RS); R1.dynRoot.add(st0);
     const sf = R1.sf = staff(st0, -2.15 / RS, total * U, -0.05 / RS - 2 * U); R1.dyn = new THREE.Group(); st0.add(R1.dyn);
     R1.notes = []; R1.tapAt = []; R1.stoneAt = [-9, -9, -9, -9];
     putClef(sf, clef, R1.dyn); sf.put(m === 4 ? 'four' : m === 3 ? 'three' : 'two', 3.8, 2, M.ink, R1.dyn); sf.put('four', 3.8, 0, M.ink, R1.dyn);
@@ -456,21 +473,42 @@ function createGame(E) {
       let cx = x0 + 0.9; bar.forEach((n) => { n.su = cx; cx += WID(n) + extra * n.dur / m; });
       x = x0 + bw; sf.put('barline', x, 0, M.ink, R1.dyn);
       bar.forEach((n, k) => {
-        if (n.rest) { sf.put(n.kind === 'w' ? 'wholeRest' : n.kind === 'h' ? 'halfRest' : n.kind === 'e' ? 'eighthRest' : 'rest', n.kind === 'w' ? x0 + bw / 2 : n.su + (n.kind === 'q' ? 0.15 : 0.3), 0, M.ink, R1.dyn); prev = n; return; }
+        if (n.rest) {
+          const rx = n.kind === 'w' ? x0 + bw / 2 : n.su + (n.kind === 'q' ? 0.15 : 0.3);
+          sf.put({ w: 'wholeRest', h: 'halfRest', q: 'rest', e: 'eighthRest', s: 'sixteenthRest' }[n.kind], rx, 0, M.ink, R1.dyn);
+          if (n.dot) sf.put('restDot', rx + (n.kind === 'h' ? 1.0 : 0.85), 0, M.ink, R1.dyn);
+          prev = n; return;
+        }
         const tied = prev && prev.tie && !prev.rest, mat = tied ? prev.mat : inkLit();
-        const nn = writeNote(R1.dyn, sf, clef, mid, n.su, n.kind === 'e' ? 'q' : n.kind, mat, -1); n.g = nn; n.mat = mat;
+        const nn = writeNote(R1.dyn, sf, clef, mid, n.su, n.kind === 'e' || n.kind === 's' ? 'q' : n.kind, mat, -1); n.g = nn; n.mat = mat;
         if (n.dot) add(nn, gly('dot')[0], mat, 1.15, 0.5, 0, { cast: false });
-        if (n.flag) add(nn, gly('flagDown')[0], mat, 0, 0, 0, { cast: false });
-        if (n.beam === 2) { const pn = bar[k - 1], len = n.su - pn.su + 0.13; add(pn.g, box(len, 0.5, 0.12), pn.mat, -0.57 - 0.065 + len / 2, -3.15, 0, { cast: false }); }
+        if (n.flag) { add(nn, gly('flagDown')[0], mat, 0, 0, 0, { cast: false }); if (n.kind === 's') add(nn, gly('flagDown')[0], mat, 0, 0.8, 0, { cast: false }); }
+        if (n.beam === 2) {
+          // the beam from the note before; a second one joins two sixteenths, and a sixteenth beside none has a short one of its own
+          const pn = bar[k - 1], len = n.su - pn.su + 0.13; add(pn.g, box(len, 0.5, 0.12), pn.mat, -0.57 - 0.065 + len / 2, -3.15, 0, { cast: false });
+          if (n.kind === 's' && pn.kind === 's') add(pn.g, box(len, 0.42, 0.12), pn.mat, -0.57 - 0.065 + len / 2, -2.35, 0, { cast: false });
+        }
+        if (n.kind === 's' && n.beam) {
+          const nx = bar[k + 1], left = n.beam === 2 && bar[k - 1].kind === 's', right = nx && nx.beam === 2 && nx.kind === 's';
+          if (!left && !right) { const dir = nx && nx.beam === 2 ? 1 : -1; add(nn, box(0.8, 0.42, 0.12), mat, -0.57 - 0.065 + dir * 0.4, -2.35, 0, { cast: false }); }
+        }
         if (n.accent) { sf.put('accent', n.su, 4.8, mat, R1.dyn); s.accents.push(bi * m + n.at); }
         if (tied) arcOn(sf, prev.su + 0.6, n.su - 0.6, 2.8, 1, mat, R1.dyn);
         else { R1.notes.push({ g: nn, su: n.su, d: n.dur + (n.tie ? (bi + 1 < nb ? r[bi + 1][0].dur : 0) : 0) }); s.onsets.push(bi * m + n.at); }
         prev = n;
       });
     });
+    // a 3 under each triplet: three eighth-note triplets fill a beat, three quarter-note triplets two
+    r.forEach((bar) => { for (let k = 0; k < bar.length; k++) {
+      if (!bar[k].trip) continue;
+      const span = bar[k].kind === 'q' ? 2 : 1; let e = k, d = 0; while (e < bar.length && bar[e].trip && d < span - 1e-6) d += bar[e++].dur;
+      sf.put('tuplet3', (bar[k].su + bar[e - 1].su) / 2 - 0.55, -2.4, M.ink, R1.dyn); k = e - 1;
+    } });
     sf.put('thick', x + 0.5, 0, M.ink, R1.dyn);
     const tips = [];
-    if (has(r, (x) => x.beam)) tips.push('Two beamed eighth notes share one beat: tap both.');
+    if (has(r, (x) => x.kind === 's' && !x.rest)) tips.push('Sixteenth notes have two beams (or two flags): four share one beat.');
+    else if (has(r, (x) => x.beam)) tips.push('Two beamed eighth notes share one beat: tap both.');
+    if (has(r, (x) => x.trip)) tips.push('A 3 marks a triplet: three notes in the time of two.');
     if (has(r, (x) => x.tie)) tips.push('A tie joins two notes into one: tap only the first.');
     if (has(r, (x) => x.dot)) tips.push('A dot adds half the note\'s length.');
     if (RH.rests && has(r, (x) => x.rest)) tips.push('Rests are silent: no tap.');
@@ -1028,7 +1066,7 @@ function createGame(E) {
       ctx.fillText(`Unit ${CH.unit} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
       row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
       const best = (saved.bestPct || {})[bestKey()];
-      if (best && best.some((b) => b != null)) { ctx.font = `700 ${H * 0.022}px "Alegreya"`; ctx.fillStyle = '#d8cfdf'; ctx.fillText('Best: ' + GAMES.map((g, i) => `${g.name} ${best[i] == null ? '–' : best[i] + '%'}`).join(' · '), W / 2, H * 0.665); }
+      if (best && best.some((b) => b != null)) { ctx.font = `700 ${H * 0.022}px "Alegreya"`; ctx.fillStyle = '#d8cfdf'; ctx.fillText('Best: ' + PLAYED.map((i) => `${GAMES[i].name} ${best[i] == null ? '–' : best[i] + '%'}`).join(' · '), W / 2, H * 0.665); }
       return;
     }
     if (G.mode === 'summit') {
@@ -1044,9 +1082,9 @@ function createGame(E) {
         // one dot per island, a row for each climb of the games (one column per game), sized for a fingertip;
         // any island already reached can be touched to go back to it
         const SP = H * 0.068, R0 = H * 0.02, gx = H * 0.075, gy = H * 0.14;
-        ctx.fillStyle = 'rgba(26,14,52,0.45)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(gx - SP * 0.5, gy - SP * 0.5, SP * NG, SP * ROUNDS, SP * 0.3); else ctx.rect(gx - SP * 0.5, gy - SP * 0.5, SP * NG, SP * ROUNDS); ctx.fill();
+        ctx.fillStyle = 'rgba(26,14,52,0.45)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(gx - SP * 0.5, gy - SP * 0.5, SP * NP, SP * ROUNDS, SP * 0.3); else ctx.rect(gx - SP * 0.5, gy - SP * 0.5, SP * NP, SP * ROUNDS); ctx.fill();
         for (let k = 0; k < NS; k++) {
-          const r = k === st.stop && st.sub && st.sub.kind !== 'done' ? null : st.stopRes[k], x = gx + gameOf(k) * SP, y = gy + lapOf(k) * SP, go = canJump(k), idx = st.btns.length, hov = go && st.hover === idx;
+          const r = k === st.stop && st.sub && st.sub.kind !== 'done' ? null : st.stopRes[k], x = gx + (k % NP) * SP, y = gy + lapOf(k) * SP, go = canJump(k), idx = st.btns.length, hov = go && st.hover === idx;
           ctx.beginPath(); ctx.arc(x, y, R0 * (hov ? 1.25 : 1), 0, 7); ctx.fillStyle = r === true ? C.good : r === false ? C.bad : k === st.stop ? '#ffe2a0' : k <= st.reach ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.22)'; ctx.fill();
           if (hov || k === st.stop) { ctx.lineWidth = H * 0.004; ctx.strokeStyle = '#ffe2a0'; ctx.beginPath(); ctx.arc(x, y, R0 * (hov ? 1.25 : 1) + H * 0.006, 0, 7); ctx.stroke(); }
           st.btns.push({ x: x - SP / 2, y: y - SP / 2, w: SP, h: SP, fn: () => jumpTo(k), off: !go, dot: true });
@@ -1076,7 +1114,7 @@ function createGame(E) {
       ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = H * 0.01;
       ctx.font = `700 ${H * 0.046}px "Texturina"`; ctx.fillStyle = '#ffe2a0'; ctx.fillText(`${Math.round(finalPct() * up)}% correct`, W / 2, y0);
       ctx.font = `700 ${H * 0.024}px "Alegreya"`;
-      GAMES.forEach((g, i) => { const tl = st.tallies[i], x = W / 2 + (i - (GAMES.length - 1) / 2) * W * (GAMES.length > 5 ? 0.148 : 0.17), e = K.seg(t, st.sumAt + 0.5 + i * 0.1, st.sumAt + 0.9 + i * 0.1, K.ease.out); ctx.globalAlpha = a * e; ctx.fillStyle = '#d8cfdf'; ctx.fillText(g.name, x, y0 + H * (0.058 + 0.01 * (1 - e))); ctx.fillStyle = FIN.accent; ctx.fillText(tl && tl.n ? pctOf(tl) + '%' : st.skipped[i] ? 'no chart yet' : 'not played', x, y0 + H * (0.092 + 0.01 * (1 - e))); });
+      PLAYED.forEach((i, p) => { const g = GAMES[i], tl = st.tallies[i], x = W / 2 + (p - (NP - 1) / 2) * W * (NP > 5 ? 0.148 : 0.17), e = K.seg(t, st.sumAt + 0.5 + p * 0.1, st.sumAt + 0.9 + p * 0.1, K.ease.out); ctx.globalAlpha = a * e; ctx.fillStyle = '#d8cfdf'; ctx.fillText(g.name, x, y0 + H * (0.058 + 0.01 * (1 - e))); ctx.fillStyle = FIN.accent; ctx.fillText(tl && tl.n ? pctOf(tl) + '%' : st.skipped[i] ? 'no chart yet' : 'not played', x, y0 + H * (0.092 + 0.01 * (1 - e))); });
       ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.globalAlpha = 1;
       if (a > 0.9) {
         row([{ label: 'Climb again', fn: begin }], H * 0.932);

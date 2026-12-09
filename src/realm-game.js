@@ -21,7 +21,10 @@
     'Measure number', 'Tie', 'Dotted half note', 'Dotted quarter note', 'Accent', 'First ending', 'Second ending', 'D.C. al Fine', 'Slur', 'Eighth rest'];
   // Story time for the camera: each of the NS islands has a stretch (the camera drifts across it while it is played),
   // with a flight between stretches; after the last island comes the chapter's finish (finale.js).
-  const NG = GAMES.length, PLAN = await stagePlan(NG), NS = PLAN.count;
+  // the games a climb plays, as indices into GAMES, in the order they come round the stair: island j plays PLAYED[j % NP]
+  // (stages.js: with a student on the course backend, only the games for the question types the level offers).
+  // Every game keeps its index (its props, R1-R6, and its saved best); one not played stays built but is never placed.
+  const PLAYED = await playedGames(GAMES), NP = PLAYED.length, PLAN = await stagePlan(NP), NS = PLAN.count;
   const T = { arrive: [], leave: [], flight: 1.2, gap: 0.07 };
   for (let i = 0; i < NS; i++) { T.arrive.push(3 + 4 * i); T.leave.push(6 + 4 * i); }
   // the ending: the world goes dark (dark0 to dark1) as the chapter's finish begins; the summary follows near T.end
@@ -102,6 +105,11 @@
     dot: () => [disc(0.2, 0, 0)],
     // marks placed on the staff
     eighthRest: () => [disc(0.27, -0.3, 2.62), ribbon([[-0.3, 2.45, 0.16], [0.0, 2.45, 0.14], [0.3, 2.78, 0.12]], 10), slab(0.15, 1.75, 0.06, 1.95, -0.24)],
+    sixteenthRest: () => [disc(0.27, -0.3, 2.62), ribbon([[-0.3, 2.45, 0.16], [0.0, 2.45, 0.14], [0.3, 2.78, 0.12]], 10),
+      disc(0.27, -0.52, 1.72), ribbon([[-0.52, 1.55, 0.16], [-0.22, 1.55, 0.14], [0.08, 1.88, 0.12]], 10), slab(0.15, 2.65, -0.06, 1.5, -0.24)],
+    restDot: () => [disc(0.2, 0, 2.5)],
+    // the 3 under a triplet: the time-signature digit at about half size, centred on its own middle
+    tuplet3: () => GLY.three().map((g) => { const c = g.clone(); c.translate(0, -1, 0); c.scale(0.55, 0.55, 1); return c; }),
     breath: () => [disc(0.3, 0, 0.35), ribbon([[0.27, 0.4, 0.22], [0.22, -0.2, 0.16], [-0.05, -0.62, 0.06]], 12)],
     fermata: () => [ribbon([[-1.05, 0, 0.12], [-0.75, 0.75, 0.2], [0, 1.08, 0.24], [0.75, 0.75, 0.2], [1.05, 0, 0.12]], 30), disc(0.2, 0, 0.25)],
     accent: () => [slab(1.12, 0.16, 0, 0.25, -0.4636), slab(1.12, 0.16, 0, -0.25, 0.4636)],
@@ -315,7 +323,7 @@
       const LAND = SC ? SC.make({ THREE, K, scene, add, group, std, facet, lum, anims, turfGeo, rockGeo, CYL6, M, RAD, SUM, SIG, getG: () => G, spireA: SPIRE_A, A0, DA, STEP, NS, CH, summitView, towards, islandAt, textL: (...a) => text(...a) }) : null;
       const ISLET = LAND ? LAND.islet : islet, PINE = LAND ? LAND.tree : pine;
       const PY = 2.55, PW = 4.7, PH = 1.9, DAIS = 0.55;
-      const gameOf = (i) => i % NG;
+      const gameOf = (i) => PLAYED[i % NP];
       const isl = Array.from({ length: NS }, (_, i) => {
         const a = A0 + i * DA, g = group(scene, RAD * Math.sin(a), i * STEP, RAD * Math.cos(a)); g.rotation.y = a;
         ISLET(g, 4.7, 7 + (i % 2), i + 1);
@@ -330,7 +338,7 @@
       // five sets of game props; each sits on the island where its game is played next, and moves up the stair as the player climbs
       const props = GAMES.map(() => new THREE.Group()), restLocal = [];
       const placeProps = (game, stop) => { isl[stop].g.add(props[game]); props[game].updateMatrixWorld(true); };
-      props.forEach((_, k) => placeProps(k, k));
+      PLAYED.forEach((g, k) => placeProps(g, k));
       // game state that the scene reads (filled in by the game further down)
       const G = { t: 0, tau: 0.3, mode: 'title', endTau: -1, doneAt: new Array(NS).fill(-1), island: 0 };
       const sparks = [];
@@ -435,7 +443,10 @@
         });
         restLocal[0] = [2.6, PY + 1.25, 1.0];
         R1.sig = SIG;
-        if (CH.rhythm.eighths) { face.visible = false; R1.dynRoot = group(g, 0, PY, 0.022); }   // these chapters draw their staff for each rhythm, sized to fit
+        // from Chapter 3 the staff is drawn for each rhythm, sized to fit (R1.dynRoot); Chapters 1 and 2 use the scroll's own,
+        // unless a rhythm from the backend needs more
+        R1.dynRoot = group(g, 0, PY, 0.022); R1.faceDyn = dyn; R1.faceSf = sf;
+        if (CH.rhythm.eighths) face.visible = false;
         // Chapter 3: a ship's lantern hangs from the right-hand post and flashes with the lighthouse
         if (LIGHT) {
           const px = PW / 2 + 0.34, top = PY + 0.75, iron = std('#2a2a36', 0.6, 0.45, { flatShading: true });
@@ -794,7 +805,7 @@
 
       // ================================================================ the game
       const R = S.R, BASE = { vignette: R.vignette, grain: R.grain, bloom: R.bloom, ca: R.ca, sun: sun.intensity, key: key.intensity, hemi: hemi.intensity, env: scene.environmentIntensity };
-      const GAME = createGame({ G, T, NS, PLAN, GAMES, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, text, label, clear, pickable, picks, add, group, box, cylZ, gly, M, C, U, PY, DAIS, CINZEL, CINZEL_B, wispTo, restOf, WS, bump, LET });
+      const GAME = createGame({ G, T, NS, PLAN, GAMES, PLAYED, TERMS, isl, props, placeProps, launchTiles, resetTiles, FIN, R1, R2, R3, R4, R5, R6, tiles, S, K, THREE, set, tintTo, glowing, inkLit, note, writeNote, putClef, staff, arcOn, hairpin, text, label, clear, pickable, picks, add, group, box, cylZ, gly, M, C, U, PY, DAIS, CINZEL, CINZEL_B, wispTo, restOf, WS, bump, LET });
       window.GAME = GAME;
       const _s = new THREE.Vector3(), Y_AXIS = new THREE.Vector3(0, 1, 0);
       return {

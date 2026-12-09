@@ -1,18 +1,46 @@
-// ================================================================ the course backend: questions in, answers and progress out (docs/backend.md)
-// Only a page that names a backend uses it: the test page sets window.BACKEND (src/dev-students.html) with its address and the
-// chosen test student. With no backend, no student, or a course without this chapter's level, the game makes its own questions
-// and nothing is sent. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
-//   LINK.session()        the course structure, this chapter's level and the saved playthrough, or null (once per page)
+// ================================================================ the course backend: questions in, answers and progress out
+// The backend's guide (OVERVIEW below) is the single source of truth for this connection, and every page reads it as it
+// loads, never from the browser's cache: the backend's address is the one it names. Every page then follows the backend's
+// course structure: this chapter is its level, and the climb plays only the games for the question types that level offers
+// (stages.js). Questions come from the backend only for a student: the test page sets window.BACKEND (src/dev-students.html)
+// with the chosen test student, and then every answer is saved too. A page without one (the released game) follows COURSE's
+// structure and makes its own questions. If the guide or the backend can't be reached, the game plays all its games with its
+// own questions. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
+//   LINK.api()            the backend's API address, read from the guide (once per page), or null
+//   LINK.levelTypes()     the question types this chapter's level offers (the student's course, else COURSE), or null
+//   LINK.session()        the student's course structure, this chapter's level and the saved playthrough, or null (once per page)
 //   LINK.questions(counts) a new question set for this chapter's level
 //   LINK.save(state, progress, answer)   one answer with the climb's checkpoint and the level's snapshot, saved in order
 //   LINK.reset()          delete the saved playthrough (learning history stays)
 // Each step is told to the page as a 'backend' event: { text, bad }.
 const LINK = (() => {
+  const OVERVIEW = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/overview.html';
+  const COURSE = 1;   // Band 1: the course a page without a student follows
   const FRONTEND = 'band-adventures', STATE_VERSION = 1, FORMAT = 'band-adventures-climb';
   const B = () => window.BACKEND;
   const tell = (text, bad = false) => dispatchEvent(new CustomEvent('backend', { detail: { text, bad } }));
+  // The guide says "The backend base URL is <code>…</code>"; its endpoints are under api/ there. 'no-cache' asks the server
+  // every time (the guide is sent with a year-long cache lifetime), so a change to the guide reaches the next page load.
+  let apiP = null;
+  function api() {
+    return apiP || (apiP = (async () => {
+      try {
+        const r = await fetch(OVERVIEW, { cache: 'no-cache' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const m = /base URL is\s*<code>\s*(https:\/\/[^<\s]+?)\/?\s*<\/code>/i.exec(await r.text());
+        if (!m) throw new Error('it names no base URL');
+        return m[1] + '/api/';
+      } catch (err) {
+        console.error('Backend guide:', err);
+        tell(`Could not read the backend's guide (${err.message}), so this page uses the game's own questions and saves nothing.`, true);
+        return null;
+      }
+    })());
+  }
+  api();   // as the page loads
   async function call(path, body) {
-    const r = await fetch(B().url + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const base = await api(); if (!base) throw new Error("the backend's guide could not be read");
+    const r = await fetch(base + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
     let data = null; try { data = await r.json(); } catch (e) {}
     if (!r.ok || !data || typeof data !== 'object') { const err = new Error((data && data.error) || `HTTP ${r.status}`); err.status = r.status; throw err; }
     return data;
@@ -21,7 +49,7 @@ const LINK = (() => {
 
   function session() {
     return sess || (sess = (async () => {
-      const b = B(); if (!b || !b.url || !b.ready) return null;
+      const b = B(); if (!b || !b.ready) return null;
       try { await b.ready; } catch (e) { return null; }
       const s = b.student;
       if (!s) return null;
@@ -45,6 +73,19 @@ const LINK = (() => {
       if (p && !st) console.warn('The saved playthrough was made by another version of this game; a new climb will replace it at the first answer.', p);
       return { student: s, course: cs, level, types: level.question_types, playthrough: p, resume };
     })());
+  }
+
+  // this game's own course, for a page without a student: GET playthrough.php?course_id= answers with its structure alone
+  let structP = null;
+  function structure() {
+    return structP || (structP = call('playthrough.php?' + new URLSearchParams({ course_id: COURSE }))
+      .then((d) => d.course_structure || null)
+      .catch((err) => { console.error('Backend course structure:', err); return null; }));
+  }
+  async function levelTypes() {
+    const s = await session(); if (s) return s.types;
+    const cs = await structure(), lv = cs && Array.isArray(cs.levels) ? cs.levels.find((l) => l && l.level === CH.n) : null;
+    return lv && Array.isArray(lv.question_types) ? lv.question_types : null;
   }
 
   async function questions(counts) {
@@ -91,6 +132,7 @@ const LINK = (() => {
     return true;
   }
 
-  return { session, questions, save, reset, tell, get student() { return who; } };
+  return { api, levelTypes, session, questions, save, reset, tell, get student() { return who; } };
 })();
 window.LINK = LINK;
+dispatchEvent(new Event('linkready'));   // the test page's student list waits for it (src/dev-students.html)

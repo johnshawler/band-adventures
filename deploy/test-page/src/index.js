@@ -1,9 +1,9 @@
 // johnshawler.com/band/test/: the game with the development controls, built from the test branch into page.html.
 // ?game=orchestra and ?game=theory serve Orchestra Adventures' and Music Theory Adventures' own test pages here instead,
-// fetched fresh from johnshawler.com/orchestra/test/ and /theory/test/. Every one of the three gets a Game menu in its test
+// asked fresh of their own test Workers (service bindings in wrangler.jsonc). Every one of the three gets a Game menu in its test
 // controls, to switch between them; each reads the backend's guide as it loads, the single source of truth for all three.
 import page from './page.html';
-const OTHER = { orchestra: 'https://johnshawler.com/orchestra/test/', theory: 'https://johnshawler.com/theory/test/' };
+const OTHER = { orchestra: ['ORCHESTRA', 'https://johnshawler.com/orchestra/test/'], theory: ['THEORY', 'https://johnshawler.com/theory/test/'] };
 const MENU = `<script>(() => {
   const GAMES = [['band', 'Band Adventures'], ['orchestra', 'Orchestra Adventures'], ['theory', 'Music Theory Adventures']];
   const here = new URLSearchParams(location.search).get('game') || 'band';
@@ -24,7 +24,7 @@ const USERS = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/
 const send = (status, type, body, more = {}) => new Response(body, { status, headers: { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex', ...more } });
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/band/test') return Response.redirect(url.origin + '/band/test/' + url.search, 301);
     if (request.method !== 'GET' && request.method !== 'HEAD') return send(405, 'text/plain', 'Method not allowed', { allow: 'GET, HEAD' });
@@ -36,7 +36,7 @@ export default {
     if (url.pathname !== '/band/test/' && url.pathname !== '/band/test/index.html') return send(404, 'text/plain', 'Not found');
     const other = OTHER[url.searchParams.get('game')];
     if (other) {
-      const r = await fetch(other, { cache: 'no-store' });
+      const r = await env[other[0]].fetch(new Request(other[1]));   // through the binding in wrangler.jsonc
       if (r.status !== 200) return send(502, 'text/plain', 'That game\'s test page did not answer.');
       return withMenu(send(200, 'text/html', r.body));
     }

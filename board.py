@@ -6,7 +6,7 @@ project access: gh auth refresh -s project
 """
 import json, re, subprocess, sys
 
-BOARD, OWNER, REPO = '1', 'johnshawler', 'https://github.com/johnshawler/band-adventures'
+BOARD, OWNER, REPO = '1', 'johnshawler', 'https://github.com/johnshawler/music-adventures'
 ON_TEST = 'On the test page'
 
 

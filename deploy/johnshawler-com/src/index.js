@@ -3,7 +3,7 @@
 // "not modified" answer when they already have the current release. The game is one self-contained page; ?ch=<n> and
 // the other options are read by the page itself. /band redirects to /band/.
 // /band/test/ is a separate Worker (deploy/test-page).
-const UPSTREAM = 'https://johnshawler.github.io/band-adventures/';
+const UPSTREAM = 'https://johnshawler.github.io/music-adventures/';
 const plain = (status, text, more = {}) => new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...more } });
 
 export default {

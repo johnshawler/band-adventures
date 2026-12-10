@@ -369,11 +369,22 @@
       });
 
       // staff(): five ruled lines on `face`. X(spaces from the left end), Y(0 = bottom line). put() places a glyph on `parent`.
+      // fit(k, y0) redraws it k times its size (its lines k spaces of U apart, its glyphs k times as big) with its bottom line at
+      // y0, so an instrument's highest and lowest notes stay on the panel (realm-play.js, fitStaff); the glyphs put on the face
+      // itself (a time signature) follow, and anything drawn later with X, Y and put comes out at the new size.
       function staff(face, x0, len, y0, mat = M.ink) {
-        for (let k = 0; k < 5; k++) add(face, box(len, 0.017, 0.006, len / 2, 0, 0.003), mat, x0, y0 + k * U, 0, { cast: false });
-        const X = (su) => x0 + su * U, Y = (p) => y0 + p * U;
-        const put = (name, su, p, m2, parent = face) => { const g = group(parent, X(su), Y(p), 0.002); g.scale.setScalar(U); for (const geo of gly(name)) add(g, geo, m2 || mat, 0, 0, 0, { cast: false }); return g; };
-        return { X, Y, put, x0, len, y0 };
+        const lines = group(face), fixed = [], sf = { x0, len, y0, base: y0, k: 1 };
+        const rule = () => { clear(lines); for (let k = 0; k < 5; k++) add(lines, box(len, 0.017, 0.006, len / 2, 0, 0.003), mat, x0, sf.y0 + k * U * sf.k, 0, { cast: false }); };
+        sf.X = (su) => x0 + su * U * sf.k; sf.Y = (p) => sf.y0 + p * U * sf.k;
+        sf.put = (name, su, p, m2, parent) => {
+          const g = group(parent || face, sf.X(su), sf.Y(p), 0.002); g.scale.setScalar(U * sf.k); for (const geo of gly(name)) add(g, geo, m2 || mat, 0, 0, 0, { cast: false });
+          if (!parent) fixed.push({ g, su, p }); return g;
+        };
+        sf.fit = (k, y) => {
+          if (k === sf.k && y === sf.y0) return; sf.k = k; sf.y0 = y; rule();
+          fixed.forEach((f) => { f.g.position.set(sf.X(f.su), sf.Y(f.p), 0.002); f.g.scale.setScalar(U * k); });
+        };
+        rule(); return sf;
       }
       const inkLit = (o) => glowing(C.ink, 0.14, Object.assign({ rough: 0.5, tint: 1, to: C.lit, glow: C.lit }, o));
       function note(parent, kind, stem, x, y, mat = inkLit()) {
@@ -387,7 +398,7 @@
         const p = pOf(n, clef), stem = kind === 'w' ? 0 : (stemDir || (p < 2 ? 1 : -1));
         for (let l = -1; l >= p - 0.01; l--) sf.put('ledger', su, l, mat, parent);
         for (let l = 5; l <= p + 0.01; l++) sf.put('ledger', su, l, mat, parent);
-        const nn = note(parent, kind, stem, sf.X(su), sf.Y(p), mat);
+        const nn = note(parent, kind, stem, sf.X(su), sf.Y(p), mat); if (sf.k) nn.scale.setScalar(U * sf.k);
         if (n.acc) sf.put(n.acc < 0 ? 'flat' : 'sharp', su - (kind === 'w' ? 1.45 : 1.35), p, mat, parent);
         return nn;
       }

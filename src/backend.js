@@ -7,6 +7,8 @@
 // structure and makes its own questions. If the guide or the backend can't be reached, the game plays all its games with its
 // own questions. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
 //   LINK.api()            the backend's API address, read from the guide (once per page), or null
+//   LINK.course()         the course structure (the student's course, else COURSE): { course_id, course_name, levels }, or null
+//   LINK.courseInfo()     the course as the backend's course list gives it: { id, name, instruments: [{ id, name }] }, or null
 //   LINK.levelTypes()     the question types this chapter's level offers (the student's course, else COURSE), or null
 //   LINK.session()        the student's course structure, this chapter's level and the saved playthrough, or null (once per page)
 //   LINK.questions(counts) a new question set for this chapter's level
@@ -15,7 +17,7 @@
 // Each step is told to the page as a 'backend' event: { text, bad }.
 const LINK = (() => {
   const OVERVIEW = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/overview.html';
-  const COURSE = 1;   // Band 1: the course a page without a student follows
+  const COURSE = COURSE_ID;   // the course a page without a student follows: ?courseid (src/chapters.js), Band 1 when absent
   const FRONTEND = 'band-adventures', STATE_VERSION = 1, FORMAT = 'band-adventures-climb';
   const B = () => window.BACKEND;
   const tell = (text, bad = false) => dispatchEvent(new CustomEvent('backend', { detail: { text, bad } }));
@@ -82,6 +84,15 @@ const LINK = (() => {
       .then((d) => d.course_structure || null)
       .catch((err) => { console.error('Backend course structure:', err); return null; }));
   }
+  async function course() { const s = await session(); return s ? s.course : structure(); }
+  let infoP = null;
+  function courseInfo() {
+    return infoP || (infoP = (async () => {
+      const s = await session(), id = s ? +s.student.course_id : COURSE;
+      try { const list = await call('courses.php'); return (Array.isArray(list) ? list : []).find((c) => c && +c.id === id) || null; }
+      catch (err) { console.error('Backend course list:', err); return null; }
+    })());
+  }
   async function levelTypes() {
     const s = await session(); if (s) return s.types;
     const cs = await structure(), lv = cs && Array.isArray(cs.levels) ? cs.levels.find((l) => l && l.level === CH.n) : null;
@@ -132,7 +143,7 @@ const LINK = (() => {
     return true;
   }
 
-  return { api, levelTypes, session, questions, save, reset, tell, get student() { return who; } };
+  return { api, course, courseInfo, levelTypes, session, questions, save, reset, tell, get student() { return who; } };
 })();
 window.LINK = LINK;
 dispatchEvent(new Event('linkready'));   // the test page's student list waits for it (src/dev-students.html)

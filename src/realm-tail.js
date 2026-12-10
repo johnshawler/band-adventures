@@ -10,16 +10,32 @@ const autoSize = () => {
 const size = params.get('size') ? params.get('size').split('x').map(Number) : autoSize();
 // no chapter chosen: show the realm map instead of a climb
 const MAP = !params.has('ch'), chSel = $('chapter'), bMap = $('map');
-CHAPTERS.forEach((c) => { const o = document.createElement('option'); o.value = c.n; o.textContent = `${c.n}. ${c.title}`; chSel.append(o); });
+// the chapter list: one per level of the course (src/backend.js), and the open one
+const listChapters = (levels) => {
+  const keep = chSel.value, list = shownChapters(levels); if (!MAP && !list.includes(CH)) list.push(CH);
+  chSel.replaceChildren(...(MAP ? [new Option('Choose…', '')] : []), ...list.map((c) => new Option(`${c.n}. ${c.title}`, c.n)));
+  chSel.value = MAP ? '' : (keep || CH.n);
+};
+listChapters();
+LINK.course().then((cs) => { if (cs && Array.isArray(cs.levels)) listChapters(cs.levels.length); });
+// the instruments the course offers (the backend's course list), as the instrument menu
+const courseInsts = (info) => { const keys = ((info && info.instruments) || []).map((i) => INST_ID[i.id]).filter(Boolean), keep = INST.filter((i) => keys.includes(i.key)); return keep.length ? keep : INST; };
 chSel.addEventListener('change', () => { const u = new URL(location.href); u.searchParams.set('ch', chSel.value); location.href = u.toString(); });
 bMap.addEventListener('click', () => { const u = new URL(location.href); u.searchParams.delete('ch'); location.href = u.toString(); });
 if (MAP) {
-  let saved = {}; try { saved = JSON.parse(localStorage.getItem('be-realm-l1') || '{}') || {}; } catch (e) {}
-  INST.forEach((i) => { const o = document.createElement('option'); o.value = i.key; o.textContent = i.name; sel.append(o); });
-  sel.value = INST.some((i) => i.key === saved.inst) ? saved.inst : 'saxophone';
-  chSel.insertBefore(Object.assign(document.createElement('option'), { value: '', textContent: 'Choose…' }), chSel.firstChild); chSel.value = '';
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}
+  let fixed = null;   // a test student's own instrument
+  const fill = (list) => { sel.replaceChildren(...list.map((i) => new Option(i.name, i.key))); const want = fixed || saved.inst; sel.value = list.some((i) => i.key === want) ? want : list.some((i) => i.key === 'saxophone') ? 'saxophone' : list[0].key; };
+  fill(INST);
   bMap.hidden = true; bSnd.hidden = true; bRestart.hidden = true; noteEl.hidden = true;
-  showRealmMap(document.querySelector('.stage'), sel);
+  const map = showRealmMap(document.querySelector('.stage'), sel);
+  LINK.courseInfo().then((info) => { if (info) { fill(courseInsts(info)); map.setCourse({ name: info.name }); } map.redraw(); });
+  LINK.course().then((cs) => { if (cs) map.setCourse({ name: cs.course_name, levels: Array.isArray(cs.levels) ? cs.levels.length : 0 }); });
+  // a test student (src/backend.js): their own instrument
+  LINK.session().then((s) => {
+    const k = s && INST_ID[s.student.instrument_id];
+    if (k && INST.some((i) => i.key === k)) { fixed = k; sel.value = k; sel.disabled = true; sel.title = 'The test student\'s instrument'; map.redraw(); }
+  });
   window.READY = true;
 }
 if (!MAP) try {

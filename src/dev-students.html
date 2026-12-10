@@ -1,4 +1,4 @@
-<!-- Development controls for the test page only (test/index.html): choose which dummy student to test as (not a login), the stage to start at and the number of stages. -->
+<!-- Development controls for the test page only (johnshawler.com/adventures/test/): the course (?courseid=), which dummy student to test as (?studentid=, not a login), the stage to start at and the number of stages. -->
 <style>
 .dev { border-style: dashed; }
 .dev output { color: var(--muted); font-size: 14px; }
@@ -13,56 +13,58 @@
 window.BACKEND = { student: null, studentId: null, getPlan: () => null };
 
 (() => {
-  const KEY = 'be-test-student', bar = document.createElement('div');
+  const bar = document.createElement('div'), q = new URLSearchParams(location.search);
   bar.className = 'bar dev';
-  bar.innerHTML = '<label for="student">Test student <select id="student" disabled></select></label><button type="button" id="reset" hidden>Reset progress</button><output for="student"></output>'
+  bar.innerHTML = '<label for="course">Course <select id="course" disabled></select></label><label for="student">Test student <select id="student" disabled></select></label>'
+    + '<button type="button" id="reset" hidden>Reset progress</button><output for="student"></output>'
     + '<label for="stage" hidden>Stage <select id="stage"></select></label><label for="stages" hidden>Stages <select id="stages"></select></label>';
   document.querySelector('.page').append(bar);
-  const sel = bar.querySelector('#student'), out = bar.querySelector('output');
-  const option = (value, text) => sel.add(new Option(text, value));
+  const sel = bar.querySelector('#student'), csel = bar.querySelector('#course'), out = bar.querySelector('output');
   const say = (text, bad) => { out.textContent = text; out.classList.toggle('bad', !!bad); };
-  const choose = (u) => { BACKEND.student = u || null; BACKEND.studentId = u ? u.id : null; say(u ? `id ${u.id}` : ''); reset.hidden = !u || !new URLSearchParams(location.search).has('ch'); };
+  // the address holds the course and the student (?courseid=, ?studentid=), so a test link opens exactly that; the menus rewrite it
+  const go = (set, drop) => { const u = new URL(location.href); Object.entries(set).forEach(([k, v]) => (v === '' || v == null ? u.searchParams.delete(k) : u.searchParams.set(k, v))); drop.forEach((k) => u.searchParams.delete(k)); location.href = u.toString(); };
   // what the game does with the backend (src/backend.js): questions in, each answer saved
   addEventListener('backend', (e) => say(e.detail.text, e.detail.bad));
   // the student's saved playthrough goes, so the next climb starts afresh; learning history stays
   const reset = bar.querySelector('#reset');
   reset.addEventListener('click', async () => {
-    if (!confirm(`Delete ${BACKEND.student.name}'s saved progress in Band Adventures? Their learning history stays.`)) return;
+    if (!confirm(`Delete ${BACKEND.student.name}'s saved progress in ${BACKEND.student.course_name || 'this course'}? Their learning history stays.`)) return;
     reset.disabled = true;
     try { await window.LINK.reset(); location.reload(); } catch (err) { console.error('Reset:', err); say(`Could not reset (${err.message}).`, true); reset.disabled = false; }
   });
-  option('', 'Loading…');
+  sel.add(new Option('Loading…', '')); csel.add(new Option('Loading…', ''));
 
   // The sandbox sends its Access-Control-Allow-Origin header twice, which browsers refuse. Until that is fixed there, a
-  // blocked request is tried again through johnshawler.com/band/test/relay, which passes on this one list and nothing else.
-  const get = (url) => fetch(url).catch(() => fetch('relay?url=' + encodeURIComponent(url)));
+  // blocked request is tried again through johnshawler.com/adventures/test/relay, which passes on its users and courses lists and nothing else.
+  const get = (url) => fetch(url).catch(() => fetch('relay?url=' + encodeURIComponent(url))).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 
-  // BACKEND.ready settles once the remembered student, if any, is known
+  // BACKEND.ready settles once the student in the address, if any, is known
   // the game's module defines LINK after this script has run
   const link = new Promise((res) => (window.LINK ? res(window.LINK) : addEventListener('linkready', () => res(window.LINK), { once: true })));
   let host = 'the backend';
   BACKEND.ready = link.then((L) => L.api()).then((api) => {
     if (!api) throw new Error("the backend's guide could not be read");
-    host = new URL(api).host; return get(api + 'users.php');
-  }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((users) => {
-    // Band Adventures' own students (the Game menu above opens the other games, with theirs)
-    const all = users.filter((u) => u.role === 'student'), band = all.filter((u) => /band/i.test(u.course_name || '')), students = band.length ? band : all;
-    sel.replaceChildren();
-    if (!students.length) { option('', 'None'); say('The backend answered, but it has no students to choose from.', true); return; }
-    option('', 'Choose…'); students.forEach((u) => option(u.id, u.name)); sel.disabled = false;
-    // changing chapter reloads the page, so the choice is remembered in this browser
-    let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
-    const find = (id) => students.find((u) => String(u.id) === id), was = find(saved);
-    if (was) { sel.value = was.id; choose(was); }
-    sel.addEventListener('change', () => {
-      // the game asks the backend once, as the page opens, so another student opens the page afresh
-      const u = find(sel.value);
-      try { u ? localStorage.setItem(KEY, u.id) : localStorage.removeItem(KEY); } catch (e) {}
-      location.reload();
-    });
+    host = new URL(api).host; return Promise.all([get(api + 'courses.php'), get(api + 'users.php')]);
+  }).then(([courses, users]) => {
+    // the courses: choosing one opens its map, with no student
+    csel.replaceChildren(...(Array.isArray(courses) ? courses : []).map((c) => new Option(`${c.name} (${c.id})`, c.id)));
+    if (![...csel.options].some((o) => +o.value === COURSE_ID)) csel.add(new Option(`Course ${COURSE_ID} (not on the backend)`, COURSE_ID));
+    csel.value = COURSE_ID; csel.disabled = false;
+    csel.addEventListener('change', () => go({ courseid: csel.value }, ['studentid', 'ch', 'stage', 'stages']));
+    // the course's students; another student opens the page afresh (the game asks the backend once, as the page opens)
+    const all = users.filter((u) => u.role === 'student'), students = all.filter((u) => +u.course_id === COURSE_ID);
+    sel.replaceChildren(new Option(students.length ? 'None' : 'None on this course', ''));
+    students.forEach((u) => sel.add(new Option(`${u.name}${u.instrument_name ? ` (${u.instrument_name})` : ''}`, u.id))); sel.disabled = !students.length;
+    sel.addEventListener('change', () => go({ studentid: sel.value }, ['stage', 'stages']));
+    const id = q.get('studentid'); if (!id) return;
+    const u = all.find((x) => String(x.id) === id);
+    if (!u) { say(`The backend has no student ${id}, so this page plays without one.`, true); return; }
+    // a student of another course: open their course
+    if (+u.course_id !== COURSE_ID) { go({ courseid: u.course_id }, ['stage', 'stages']); return new Promise(() => {}); }
+    sel.value = u.id; BACKEND.student = u; BACKEND.studentId = u.id; say(`id ${u.id}`); reset.hidden = !q.has('ch');
   }).catch((err) => {
-    console.error('Test students:', err); sel.replaceChildren(); option('', 'Unavailable');
-    say(`Could not load the students from ${host} (${err.message}). Check that the backend is running, then reload this page.`, true);
+    console.error('Test students:', err); sel.replaceChildren(new Option('Unavailable', '')); csel.replaceChildren(new Option(`Course ${COURSE_ID}`, ''));
+    say(`Could not load the courses and students from ${host} (${err.message}). Check that the backend is running, then reload this page.`, true);
   });
 
   // the stage being played (choosing another reloads the climb there), and how many stages the climb has

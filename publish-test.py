@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish the test branch to johnshawler.com/band/test/ (the real game at /band/ is not touched).
+"""Publish the test branch to johnshawler.com/adventures/test/ (the real game at /adventures/ is not touched).
 
     python3 publish-test.py "What changed" ["extra commit message paragraph" ...]
 
@@ -10,7 +10,7 @@ import os, re, subprocess, sys, time
 import board
 from release import HERE, build, fetch, git, read
 
-URL, PAGE = 'https://johnshawler.com/band/test/', os.path.join('deploy', 'test-page', 'src', 'page.html')
+URL, PAGE = 'https://johnshawler.com/adventures/test/', os.path.join('deploy', 'test-page', 'src', 'page.html')
 
 
 def main():
@@ -29,9 +29,7 @@ def main():
     git('push', '-q', 'origin', 'HEAD:test')
     subprocess.run(['npx', '-y', 'wrangler@latest', 'deploy'], cwd=os.path.join(HERE, 'deploy', 'test-page'), check=True, stdout=subprocess.DEVNULL)
     want, start = read(os.path.join(HERE, PAGE)), time.time()
-    # the Worker adds the Game menu (deploy/test-page/src/index.js) before </body>; compare the page without it
-    served = lambda: re.sub(r"<script>\(\(\) => \{\n  const GAMES = .*?</script>", '', fetch(URL), flags=re.S)
-    while served() != want:
+    while fetch(URL) != want:
         if time.time() - start > 120:
             sys.exit('Deployed, but the address still serves an older build after 2 minutes.')
         time.sleep(3)

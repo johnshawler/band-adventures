@@ -5,7 +5,8 @@
 //   window.STAGE    the stage being played, or null before the climb starts                           ('stagechange' event)
 // How many stages a climb has, and where it starts, can come from a backend: a saved climb (see src/backend.js), or window.BACKEND.getPlan({ chapter }) may return
 // (or promise) { stages: 12, start: 'ch3-write-notes-2' }, either part optional. ?stages= and ?stage= in the address win over
-// it, for testing. With neither, or if the backend fails or takes over 4 seconds, a climb is three rounds of every game.
+// it, for testing. With neither, or if the backend fails or takes over 4 seconds, a climb is three rounds of every game it
+// plays, and at least eight islands (a course with one game, like Theory 1's rhythms, climbs eight).
 const STAGES_MAX = 24;
 // Which games a climb plays, as indices into GAMES. The course backend's guide (src/backend.js) is the single source of
 // truth: the chapter's level lists its question types, and the climb plays only the games for those (Key Signatures is no
@@ -32,5 +33,5 @@ async function stagePlan(games) {
   if (params.has('ch')) try { plan = await Promise.race([ask(), new Promise((r) => setTimeout(r, 4000))]); } catch (err) { console.error('Stage plan:', err); }
   // every game appears at least once, so a climb has at least as many stages as there are games
   const count = (v) => (v != null && v !== '' && Number.isInteger(+v) ? Math.min(STAGES_MAX, Math.max(games, +v)) : null);
-  return { count: count(params.get('stages')) ?? count(plan && plan.stages) ?? 3 * games, start: params.get('stage') || (plan && plan.start) || null };
+  return { count: count(params.get('stages')) ?? count(plan && plan.stages) ?? Math.max(8, 3 * games), start: params.get('stage') || (plan && plan.start) || null };
 }

@@ -1,0 +1,6 @@
+[
+{"key":"violin","name":"Violin","clef":"treble","family":"strings","tuning":["G3","D4","A4","E5"],"units":[["D4","A4"],["E4","F#4"],["G4","B4"],["C#5","D5"],["G3","A3"],["B3"],["E5","F#5"],["C5"],["F4"],["C4","G5"],["A5"],["B5"]]},
+{"key":"viola","name":"Viola","clef":"alto","family":"strings","tuning":["C3","G3","D4","A4"],"units":[["D4","A4"],["E4","F#4"],["G4","B4"],["C#5","D5"],["G3","A3"],["B3"],["C3","D3"],["C5"],["F4"],["E3","F3"],["C4"],["E5"]]},
+{"key":"cello","name":"Cello","clef":"bass","family":"strings","tuning":["C2","G2","D3","A3"],"units":[["D3","A3"],["E3","F#3"],["G3","B3"],["C#4","D4"],["G2","A2"],["B2"],["C2","D2"],["C4"],["F3"],["E2","F2"],["C3"],["Bb2"]]},
+{"key":"doublebass","name":"Double Bass","clef":"bass","family":"strings","tuning":["E2","A2","D3","G3"],"units":[["D3","A2"],["E3","F#3"],["G3","B2"],["C#3","A3"],["G2","B3"],["E2","F#2"],["C3"],["F3"],["C4"],["C#4"],["D4"],["Bb2"]]}
+]

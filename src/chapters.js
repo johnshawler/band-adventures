@@ -1,6 +1,16 @@
 // ================================================================ the chapters: one climb per course unit
 // Each chapter names its unit, its scenery and its music. The game reads everything else (notes, terms, rhythms) from here,
 // so a new chapter is a new entry plus its scenery. Chosen with ?ch=<n>; Chapter 1 when absent.
+// ?courseid=<n> picks the course, by its id on the backend (Band 1 is 1, Orchestra 1 is 2, Theory 1 is 5); Band 1 when absent.
+// The backend's course structure decides how many chapters it has and which games each plays (src/backend.js, src/stages.js),
+// and its course list which instruments it offers. Every course climbs the same twelve landmarks, in order.
+const COURSE_ID = /^\d+$/.test(params.get('courseid') || '') ? +params.get('courseid') : 1;
+// each course's saved progress in this browser (Band 1 keeps the key Band Adventures always used)
+window.COURSE_ID = COURSE_ID;   // the test page's course menu reads it (src/dev-students.html)
+const SAVE_KEY = COURSE_ID === 1 ? 'be-realm-l1' : 'adv-c' + COURSE_ID;
+// the backend's instrument ids, as this game's instruments
+const INST_ID = { 1: 'flute', 2: 'trumpet', 3: 'violin', 4: 'cello', 5: 'bells', 6: 'clarinet', 7: 'saxophone', 8: 'tenorsaxophone', 9: 'trombone', 10: 'tuba',
+  11: 'fhorn', 12: 'bbhorn', 13: 'oboe', 14: 'baritone', 15: 'euphonium', 16: 'bassoon', 17: 'electricbass', 18: 'viola', 19: 'doublebass' };
 const UNITS = /*UNITS_DATA*/[];
 const SCENE_REG = {};   // each chapter's scenery file registers itself here: SCENE_REG[name] = { look, make }   // per instrument: { key, name, clef, family, units: [[notes of unit 1], …[unit 12]], fing: { midi: bitmask } }
 
@@ -151,15 +161,17 @@ const CHAPTERS = [
 ];
 const RELEASED = 12;   // chapters up to this one are on the public site (a chapter in progress sits above it until it ships)
 CHAPTERS.splice(CHAPTERS.findIndex((c) => c.n > RELEASED) >>> 0);
+// the chapters a course of `levels` levels has: one per level, at least one and at most the twelve landmarks (all twelve until the structure is known)
+const shownChapters = (levels) => CHAPTERS.slice(0, Math.max(1, Math.min(CHAPTERS.length, levels || CHAPTERS.length)));
 const CH = CHAPTERS.find((c) => c.n === +params.get('ch')) || CHAPTERS[0];
 
 // every instrument, set up for this chapter: the unit's new notes, and the earlier units' notes for review
 const INST = UNITS.map((u) => {
   const fresh = u.units[CH.unit - 1], review = [].concat(...u.units.slice(0, CH.unit - 1));
-  return { key: u.key, name: u.name, clef: u.clef, family: u.family, fing: u.fing, fresh, review, notes: review.concat(fresh) };
+  return { key: u.key, name: u.name, clef: u.clef, family: u.family, fing: u.fing, tuning: u.tuning, fresh, review, notes: review.concat(fresh) };
 });
 // the chapter's terms: [new, review], with 'Clef' read as the instrument's clef
 const chapterTerms = (clef) => {
-  const own = (t) => (t === 'Clef' ? (clef === 'bass' ? 'Bass clef' : 'Treble clef') : t);
+  const own = (t) => (t === 'Clef' ? (clef === 'bass' ? 'Bass clef' : clef === 'alto' ? 'Alto clef' : 'Treble clef') : t);
   return { fresh: UNIT_TERMS[CH.unit - 1].map(own), review: [].concat(...UNIT_TERMS.slice(0, CH.unit - 1)).map(own) };
 };

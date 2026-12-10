@@ -1235,7 +1235,21 @@ function createGame(E) {
     else if (s.kind === 'read') each(all, (n) => { clear(R4.noteG); s.nm = writeNote(R4.noteG, R4.sf, st.inst.clef, n, 7.6, 'q'); }, () => R4.noteG);
     else if (s.kind === 'write') each(all.concat([{ name: 'lowest spot', at: () => P_LO }, { name: 'highest spot', at: () => P_HI }]), (n) => { s.p = n.at ? n.at() : pOf(n, st.inst.clef); s.acc = n.acc || 0; s.drag = null; drawWritten(); }, () => R3.noteG);
     else if (s.kind === 'terms') each(TERMS, (t) => termScene(t), () => R5.dyn);
-    else each(['(as drawn)'], () => {}, () => (s.kind === 'rhythm' ? (R1.face.visible ? R1.face : R1.dynRoot) : R6.dyn));
+    else if (s.kind === 'rhythm') {
+      // 40 of the chapter's own rhythms, then rhythms in every kind of the backend's notation (src/backend.js's overview)
+      const B = (meter, ...bars) => ({ meter, measures: bars.map((b) => (typeof b === 'string' ? { sequence: b } : b)) });
+      const given = [
+        B('4/4', 'q q q q', 'h h'), B('4/4', 'e e e e e e e e', 's s s s s s s s e e e e'), B('4/4', 'e3 e3 e3 q3 q3 q3 e e', 'dq e h'),
+        B('4/4', 'wr', 'w'), B('4/4', 'dhr q', 'qr der s h'), B('3/4', 'dh', 's s e de s e e'), B('2/4', 'q3 q3 q3', 'e3 e3 e3 e3 e3 e3'),
+        B('4/4', { sequence: 'h h', tied_to_next: true }, { sequence: 'w', tied_to_next: true }, 'h q q', 'w'),
+        B('3/4', 's s s s s s s s s s s s', 'er e er e er e', 'q qr q', 'dh'), B('2/4', 'sr s sr s e3 e3 e3', 'dqr e'),
+      ];
+      const draw = (g) => { s.given = g; s.prev = ''; s.phase = 'ready'; RH.eighths || (g && !g.old) ? newRhythmG() : newRhythm(); };
+      each(Array.from({ length: 40 }, (_, i) => 'own ' + (i + 1)), () => draw(null), () => (R1.face.visible ? R1.face : R1.dynRoot));
+      given.forEach((q, i) => { const g = rhythmOf(q); if (!g) { res.push({ note: 'backend ' + (i + 1), hidden: ['could not be read'] }); return; }
+        each(['backend ' + (i + 1) + ': ' + q.measures.map((m) => m.sequence).join(' | ')], () => draw(g), () => (R1.face.visible ? R1.face : R1.dynRoot)); });
+    }
+    else each(['(as drawn)'], () => {}, () => R6.dyn);
     return { game: s.kind, inst: st.inst.key, notes: all.length, hidden: res };
   }
 

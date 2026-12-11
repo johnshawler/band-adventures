@@ -5,7 +5,7 @@
 // (stages.js). Questions always come from the backend. With a student (the test page sets window.BACKEND with the chosen test
 // student, src/dev-students.html) they are the student's, and every answer is saved. With none (the released game, or the
 // test page with no student chosen) they are for COURSE and the instrument chosen in the menu, and nothing is saved. If the
-// guide or the backend can't be reached, the game plays all its games with its own questions. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
+// guide or the backend can't be reached, the title says so and there is no climb: the game never makes up its own questions. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
 //   LINK.api()            the backend's API address, read from the guide (once per page), or null
 //   LINK.course()         the course structure (the student's course, else COURSE): { course_id, course_name, levels }, or null
 //   LINK.courseInfo()     the course as the backend's course list gives it: { id, name, instruments: [{ id, name }] }, or null
@@ -35,7 +35,7 @@ const LINK = (() => {
         return m[1] + '/api/';
       } catch (err) {
         console.error('Backend guide:', err);
-        tell(`Could not read the backend's guide (${err.message}), so this page uses the game's own questions and saves nothing.`, true);
+        tell(`Could not read the backend's guide (${err.message}), so there are no questions to play.`, true);
         return null;
       }
     })());
@@ -56,7 +56,7 @@ const LINK = (() => {
       try { await b.ready; } catch (e) { return null; }
       const s = b.student;
       if (!s) return null;
-      if (s.course_id == null || s.instrument_id == null) { tell(`${s.name} has no course or instrument, so this climb uses the game's own questions.`, true); return null; }
+      if (s.course_id == null || s.instrument_id == null) { tell(`${s.name} has no course or instrument, so this climb follows the page's course and saves nothing.`, true); return null; }
       who = s; ctx = { student_id: +s.id, frontend: FRONTEND, course_id: +s.course_id, instrument_id: +s.instrument_id };
       let data;
       // (if the lookup fails the climb goes on without the student's playthrough: the backend's questions for their instrument, nothing saved)
@@ -64,7 +64,7 @@ const LINK = (() => {
       const cs = data.course_structure, lv = cs && Array.isArray(cs.levels) ? cs.levels : [];
       numLevels = lv.length;
       const level = lv.find((l) => l && l.level === CH.n);
-      if (!level || !Array.isArray(level.question_types)) { ctx = null; tell(`${cs ? cs.course_name : 'The course'} has no level ${CH.n}, so this climb uses the game's own questions and saves nothing.`, true); return null; }
+      if (!level || !Array.isArray(level.question_types)) { ctx = null; tell(`${cs ? cs.course_name : 'The course'} has no level ${CH.n}, so this climb follows the page's course and saves nothing.`, true); return null; }
       const p = data.playthrough;
       if (p && Number.isSafeInteger(p.id) && Number.isSafeInteger(p.revision)) {
         pt = { id: p.id, revision: p.revision };

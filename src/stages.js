@@ -11,17 +11,17 @@ const STAGES_MAX = 24;
 // Which games a climb plays, as indices into GAMES. The course backend's guide (src/backend.js) is the single source of
 // truth: the chapter's level lists its question types, and the climb plays only the games for those; types the game has no
 // game for are left out. The level is the test student's course's, or on a page without one this game's own course's. If
-// the backend fails or takes over 4 seconds, every game. If the level offers no type the game can play, window.LEVEL_EMPTY
-// lists what it does offer: the title screen says so and the climb does not start (no questions are made up).
-const KIND_OF = { 'read-rhythms': 'read_rhythms', fingering: 'play_notes', 'write-notes': 'write_notes', 'read-notes': 'read_notes', terms: 'terms_and_symbols', 'key-signatures': 'read_keysigs' };
+// the backend fails or takes over 10 seconds, or the level offers no type the game can play, window.HOLD says why on the title
+// screen and the climb does not start: the game never makes up its own questions. (Key Signatures waits for backend questions.)
+const KIND_OF = { 'read-rhythms': 'read_rhythms', fingering: 'play_notes', 'write-notes': 'write_notes', 'read-notes': 'read_notes', terms: 'terms_and_symbols' };
 async function playedGames(games) {
   const all = games.map((_, i) => i);
   if (!params.has('ch')) return all;
   let types = null;
-  try { types = await Promise.race([LINK.levelTypes(), new Promise((r) => setTimeout(r, 4000))]); } catch (err) { console.error('Played games:', err); }
-  if (!Array.isArray(types)) return all;
+  try { types = await Promise.race([LINK.levelTypes(), new Promise((r) => setTimeout(r, 10000))]); } catch (err) { console.error('Played games:', err); }
+  if (!Array.isArray(types)) { window.HOLD = ['The backend did not answer, so there are no questions to play.', 'Reload the page to try again.']; return all; }
   const on = all.filter((i) => types.includes(KIND_OF[games[i].key]));
-  if (!on.length) window.LEVEL_EMPTY = types.slice();
+  if (!on.length) window.HOLD = [`Level ${CH.n} has no questions this game can play yet.`, `It offers: ${types.join(', ') || 'nothing'}`];
   return on.length ? on : all;
 }
 async function stagePlan(games) {

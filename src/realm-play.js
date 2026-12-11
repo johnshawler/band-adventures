@@ -119,7 +119,7 @@ function createGame(E) {
   // level (Key Signatures has no backend type), one question per round. A question the game cannot show (an unknown term, a note with
   // no fingering chart) leaves that island to the game's own. Each backend question's answer is saved with the climb (the state) and
   // the level's snapshot: one entry per island that has a backend question, in climb order; the level is complete when all are answered.
-  const BK = { on: false, anon: false, climb: 0, next: null, resume: null };   // anon: questions with no student (nothing is saved)
+  const BK = { on: false, anon: false, climb: 0, asks: 0, qs: null, types: [], resume: null };   // anon: questions with no student (nothing is saved)
   const KINDS = ['read_rhythms', 'play_notes', 'write_notes', 'read_notes', 'terms_and_symbols'];   // the backend's question type for each game, in GAMES order (Key Signatures makes its own)
   const SEQ = [null, 'finger', 'write', 'read', 'terms'];
   const TERM_ALIAS = { double_bar: 'Double bar line', breath: 'Breath mark', pickup: 'Pick-up note', da_capo_al_fine: 'D.C. al Fine' };
@@ -182,27 +182,50 @@ function createGame(E) {
     }));
     return n;
   }
+  // the set fetchSet got, on the islands still empty; true if every island has one
+  function fill(lists) {
+    const used = GAMES.map(() => 0);
+    for (let j = 0; j < NS; j++) {
+      const g = gameOf(j), r = lapOf(j); if (st.bq[g][r]) continue;
+      const it = lists && lists[g] && lists[g][used[g]++]; if (!it) return false;
+      if (g === 0) st.rhy[r] = it.v; else st.seqs[SEQ[g]][r] = it.v;
+      st.bq[g][r] = it.q;
+    }
+    return true;
+  }
   function fromBackend() {
-    if (!BK.on) return;
-    const climb = BK.climb, rs = BK.resume; BK.resume = null;
+    const rs = BK.resume; BK.resume = null;
     if (rs) {
       // a saved climb, picked up where it stopped: its questions, and its answers so far
-      const n = place(rs.questions);
+      place(rs.questions);
       rs.results.forEach((r, j) => { if (r == null || j >= NS) return; st.stopRes[j] = r; const m = st.stopMarks[j], t = st.tallies[gameOf(j)]; m.c = r ? 1 : 0; m.n = 1; t.c += m.c; t.n++; st.reach = Math.max(st.reach, j); });
-      LINK.tell(`Picked up the saved climb: ${n} of ${NS} islands have backend questions.`);
-      return;
+      LINK.tell('Picked up the saved climb where it stopped.');
     }
-    const p = BK.next || ask(); BK.next = null;
-    p.then((qs) => {
-      if (!qs || climb !== BK.climb) return;
-      const n = place(KINDS.map((k) => qs.filter((q) => q && q.activity === k)));
-      LINK.tell(`${n} of ${NS} islands have questions from the backend (level ${CH.n}).`);
-    });
+    const ok = fill(BK.qs);
+    fetchSet();   // the next climb's set, while this one is played
+    return ok;
   }
-  function ask() {
-    const counts = {}; KINDS.forEach((k, g) => { if (posOf(g) >= 0 && BK.types.includes(k)) counts[k] = roundsOf(g); });
-    if (!Object.keys(counts).length) return Promise.resolve(null);
-    return LINK.questions(counts, +Object.keys(INST_ID).find((id) => INST_ID[id] === st.inst.key) || null).catch((err) => { console.error('Backend questions:', err); LINK.tell(`The backend sent no questions (${err.message}), so this climb uses the game's own.`, true); return null; });
+  // The game never makes up its own questions: every island plays one the backend sent. Until a full set is here (BK.qs)
+  // the title has no Begin, and if none can come, window.HOLD says why on the title instead.
+  const holdOn = (t1, t2 = '') => { window.HOLD = [t1, t2]; LINK.tell(`${t1} ${t2}`.trim(), true); };
+  // the next climb's questions, as each game's playable ones in order; a short set is topped up (three asks at most)
+  async function fetchSet() {
+    const my = ++BK.asks; BK.qs = null;
+    const need = (g) => (posOf(g) >= 0 ? roundsOf(g) : 0), lists = GAMES.map(() => []);
+    const instId = +Object.keys(INST_ID).find((id) => INST_ID[id] === st.inst.key) || null;
+    for (let tries = 0; tries < 3; tries++) {
+      const counts = {}; KINDS.forEach((k, g) => { const n = need(g) - lists[g].length; if (n > 0 && BK.types.includes(k)) counts[k] = n; });
+      if (!Object.keys(counts).length) break;
+      let qs;
+      try { qs = await LINK.questions(counts, instId); }
+      catch (err) { console.error('Backend questions:', err); if (my === BK.asks) holdOn(`The backend sent no questions (${err.message}).`, 'Reload the page to try again.'); return; }
+      if (my !== BK.asks) return;
+      KINDS.forEach((k, g) => qs.forEach((q) => { if (q && q.activity === k) { const v = shown(g, q); if (v != null) lists[g].push({ q, v }); } }));
+    }
+    const short = PLAYED.filter((g) => lists[g].length < need(g));
+    if (short.length) { holdOn(`The backend sent too few questions for level ${CH.n} on ${st.inst.name}.`, 'Short: ' + short.map((g) => `${GAMES[g].name} ${lists[g].length} of ${need(g)}`).join(', ')); return; }
+    BK.qs = lists;
+    LINK.tell(`All ${NS} islands have questions from the backend (level ${CH.n}, ${st.inst.name}).`);
   }
   // the student's own instrument, by name
   const instFor = (name, id) => INST.find((i) => i.key === INST_ID[id]) || INST.find((i) => flat(i.name) === flat(name) || flat(i.key) === flat(name)) || INST.find((i) => flat(i.name).includes(flat(name)));
@@ -214,19 +237,19 @@ function createGame(E) {
       const types = await LINK.levelTypes().catch(() => null), want = window.BACKEND && window.BACKEND.student;
       const own = want && instFor(want.instrument_name || '', want.instrument_id);
       if (own) { st.inst = own; window.STUDENT_INST = own.key; dispatchEvent(new CustomEvent('studentinstrument', { detail: own.key })); if (G.mode === 'title') toTitle(); }
-      if (!Array.isArray(types)) return;
-      BK.on = true; BK.anon = true; BK.types = types; BK.next = ask();
+      if (!Array.isArray(types)) { holdOn(`The backend did not say what level ${CH.n} plays.`, 'Reload the page to try again.'); return; }
+      BK.on = true; BK.anon = true; BK.types = types; fetchSet();
       if (!want) LINK.tell(`No student: questions from the backend for course ${COURSE_ID}, ${st.inst.name}, level ${CH.n}. Answers are not saved.`);
       return;
     }
     const inst = instFor(s.student.instrument_name || '', s.student.instrument_id);
-    if (!inst) { LINK.tell(`The game has no ${s.student.instrument_name}, so it uses its own questions and saves nothing.`, true); return; }
+    if (!inst) { holdOn(`The game has no ${s.student.instrument_name}, ${s.student.name}'s instrument,`, 'so it has no questions to play.'); return; }
     BK.on = true; BK.types = s.types;
     if (st.inst !== inst) { st.inst = inst; if (G.mode === 'title') toTitle(); }
     window.STUDENT_INST = inst.key; dispatchEvent(new CustomEvent('studentinstrument', { detail: inst.key }));
     const rs = s.resume;
     if (rs && rs.inst === inst.key && rs.ids.length === NS && rs.ids.every((id, j) => id === STAGES[j].id) && Array.isArray(rs.questions)) BK.resume = rs;
-    else BK.next = ask();
+    fetchSet();   // (a saved climb takes these for any island it has no question for)
     LINK.tell(`${s.student.name}: ${s.course.course_name}, ${inst.name}, level ${CH.n}.${BK.resume ? ' A saved climb will pick up where it stopped.' : ''}`);
   });
   // one answer to a backend question: saved with the climb so far and the level's snapshot
@@ -271,14 +294,14 @@ function createGame(E) {
     st.events = []; st.fly = null; st.sub = null; say('');
     st.tallies = GAMES.map(() => ({ c: 0, n: 0 })); st.skipped = GAMES.map(() => false); st.stopRes = new Array(NS).fill(null); st.stop = 0;
     st.stopMarks = Array.from({ length: NS }, () => ({ c: 0, n: 0 })); st.reach = 0;
-    st.seqs = { finger: perRound(() => noteSeq(3)), write: perRound(() => noteSeq(3)), read: perRound(() => noteSeq(3)), terms: perRound(termSeq), keys: perRound(keySeq) }; st.rhythmPrev = '';
+    st.seqs = { finger: [], write: [], read: [], terms: [], keys: [] }; st.rhythmPrev = '';   // filled from the backend (fromBackend)
     st.rhy = []; st.bq = GAMES.map(() => []); st.began = new Set(); BK.climb++;
     G.doneAt = new Array(NS).fill(-1); G.endTau = -1; G.finAt = null; G.summaryFade = 0;
     resetTiles(); PLAYED.forEach((g, k) => placeProps(g, k));
     WS.free = false; WS.pos.copy(restOf(0));
   }
   function begin() {
-    if (window.LEVEL_EMPTY) return;   // the level offers no question type this game has (stages.js)
+    if (window.HOLD || !BK.qs) return;   // no questions to play (yet): see fetchSet
     audio(); snd.gliss(['Bb3', 'D4', 'F4', 'Bb4', 'C5', 'D5', 'F5', 'Bb5'], 0.2, 0.08); snd.play('sparkle', { gain: 0.25 }, now() + 1.6); snd.gust(2.6, 0.1);
     resetJourney(); fromBackend();
     const k = startAt; startAt = 0;      // a chosen starting stage counts once; climbing again starts at the foot
@@ -1179,9 +1202,9 @@ function createGame(E) {
 
     if (G.mode === 'title') {
       strip(OPEN_LINE, TITLE, 1);
-      if (window.LEVEL_EMPTY) {
-        // the level offers no question type this game has (stages.js): say so on a scroll, with nothing to begin
-        const px = H * 0.03, t1 = `Level ${CH.n} has no questions this game can play yet.`, t2 = `It offers: ${window.LEVEL_EMPTY.join(', ') || 'nothing'}`;
+      if (window.HOLD) {
+        // no questions to play (stages.js, fetchSet): say why on a scroll, with nothing to begin
+        const px = H * 0.03, [t1, t2] = window.HOLD;
         ctx.font = `700 ${px}px ${FONT_TEXT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const w = Math.max(ctx.measureText(t1).width, ctx.measureText(t2).width) + px * 2;
         scroll(W / 2 - w / 2, H * 0.5, w, px * 3.4, C.parch, '#8a6a2a'); ctx.fillStyle = C.ink; ctx.fillText(t1, W / 2, H * 0.5 + px * 1.1); ctx.fillText(t2, W / 2, H * 0.5 + px * 2.35);
@@ -1191,7 +1214,8 @@ function createGame(E) {
         // (on the clay skies of pale card: navy letters edged in cream)
         if (CLAYED) { ctx.fillStyle = HUD.btn; ctx.strokeStyle = 'rgba(255,248,236,0.85)'; ctx.lineWidth = H * 0.008; ctx.lineJoin = 'round'; ctx.strokeText(sub, W / 2, H * 0.62); }
         ctx.fillText(sub, W / 2, H * 0.62);
-        row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
+        if (BK.qs) row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
+        else { ctx.font = `700 ${H * 0.03}px ${FONT_TEXT}`; ctx.fillText('Getting questions from the backend…', W / 2, H * 0.53); }
       }
       const best = (saved.bestPct || {})[bestKey()];
       if (best && best.some((b) => b != null)) { ctx.font = `700 ${H * 0.022}px ${FONT_TEXT}`; ctx.fillStyle = CLAYED ? HUD.btn : '#d8cfdf'; ctx.fillText('Best: ' + PLAYED.map((i) => `${GAMES[i].name} ${best[i] == null ? '–' : best[i] + '%'}`).join(' · '), W / 2, H * 0.665); }
@@ -1308,7 +1332,7 @@ function createGame(E) {
     toNext() { if (G.mode === 'play' && !st.fly) { st.events = []; st.sub = null; leaveStop(st.stop); } },
     // for checking a chapter's ending without climbing: jump to the top island and play the summit
     toSummit() { audio(); resetJourney(); st.stop = NS - 1; G.island = NS - 1; G.tau = hold(NS - 1); G.mode = 'play'; leaveStop(NS - 1); },
-    setInstrument(k) { st.inst = INST.find((i) => i.key === k) || st.inst; saved.inst = st.inst.key; persist(); if (BK.anon) BK.next = ask(); toTitle(); },   // (questions for the new instrument)
+    setInstrument(k) { st.inst = INST.find((i) => i.key === k) || st.inst; saved.inst = st.inst.key; persist(); if (BK.anon) fetchSet(); toTitle(); },   // (questions for the new instrument)
     get inst() { return st.inst; }, setSound, get sound() { return soundOn; }, st,
   };
 }

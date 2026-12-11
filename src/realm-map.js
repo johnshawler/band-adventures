@@ -29,7 +29,7 @@ function showRealmMap(stage, instSel) {
     (c) => { c.beginPath(); c.moveTo(-0.95, 0.85); c.lineTo(-0.25, -0.45); c.lineTo(0.25, -0.45); c.lineTo(0.95, 0.85); c.fill(); c.fillStyle = '#ff8a3a'; c.beginPath(); c.moveTo(-0.15, -0.45); c.lineTo(0.15, -0.45); c.lineTo(0.05, 0.3); c.lineTo(-0.05, 0.3); c.fill(); c.globalAlpha = 0.45; c.fillStyle = '#6a5a5a'; c.beginPath(); c.arc(0.1, -0.8, 0.25, 0, 7); c.arc(0.35, -0.95, 0.2, 0, 7); c.fill(); c.globalAlpha = 1; },
     (c) => { c.fillRect(-0.3, -0.2, 0.6, 1.05); c.beginPath(); c.arc(0, -0.2, 0.45, Math.PI, 0); c.fill(); c.save(); c.translate(0.15, -0.5); c.rotate(-0.7); c.fillRect(-0.08, -0.45, 0.16, 0.5); c.restore(); c.fillStyle = '#fff4c8'; for (const [x, y] of [[-0.75, -0.8], [0.7, -0.6], [-0.55, -0.35], [0.85, -0.95]]) { c.beginPath(); c.arc(x, y, 0.06, 0, 7); c.fill(); } },
   ];
-  let list = [], P = [], course = '', btns = [];
+  let list = [], P = [], course = '', who = '', btns = [];
   const layout = (n) => (n > 6 ? P12.slice(0, n) : Array.from({ length: n }, (_, i) => [n === 1 ? 0.5 : 0.14 + 0.72 * i / (n - 1), i % 2 ? 0.48 : 0.7]));
   const place = (chapters) => { list = chapters; P = layout(list.length); btns.forEach((b) => b.remove()); btns = list.map(button); };
   const button = (ch, i) => {
@@ -56,7 +56,7 @@ function showRealmMap(stage, instSel) {
     ctx.stroke(); ctx.restore();
     // the title
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3a2070'; ctx.font = '700 64px Texturina'; ctx.fillText('Music Adventures', W0 / 2, 64);
-    ctx.font = '700 28px Alegreya'; ctx.fillStyle = '#6a4a2a'; ctx.fillText(course ? `${course} · choose a chapter` : 'Choose a chapter', W0 / 2, 116);
+    ctx.font = '700 28px Alegreya'; ctx.fillStyle = '#6a4a2a'; ctx.fillText([who, course, course || who ? 'choose a chapter' : 'Choose a chapter'].filter(Boolean).join(' · '), W0 / 2, 116);
     // the landmarks
     list.forEach((ch, i) => {
       const X = P[i][0] * W0, Y = P[i][1] * H0, R = hover === i ? 74 : 66, b = best(ch.n);
@@ -74,7 +74,7 @@ function showRealmMap(stage, instSel) {
   instSel.addEventListener('change', () => { saved.inst = instSel.value; try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; s.inst = instSel.value; localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) {} draw(); });
   place(shownChapters());
   // the course from the backend: its name, and a landmark for each of its levels
-  wrap.setCourse = ({ name, levels }) => { if (name) course = name; if (levels) place(shownChapters(levels)); hover = -1; draw(); };
+  wrap.setCourse = ({ name, levels, student }) => { if (name) course = name; if (student) who = student; if (levels) place(shownChapters(levels)); hover = -1; draw(); };
   wrap.redraw = draw;
   document.fonts && document.fonts.ready.then(draw);
   draw();

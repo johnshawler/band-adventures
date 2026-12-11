@@ -33,6 +33,7 @@ if (MAP) {
   LINK.course().then((cs) => { if (cs) map.setCourse({ name: cs.course_name, levels: Array.isArray(cs.levels) ? cs.levels.length : 0 }); });
   // a test student (src/backend.js): their own instrument
   LINK.session().then((s) => {
+    if (s) map.setCourse({ student: s.student.name });
     const k = s && INST_ID[s.student.instrument_id];
     if (k && INST.some((i) => i.key === k)) { fixed = k; sel.value = k; sel.disabled = true; sel.title = 'The test student\'s instrument'; map.redraw(); }
   });

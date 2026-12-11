@@ -1097,6 +1097,7 @@ function createGame(E) {
     ctx.font = `700 ${H * 0.025}px "Alegreya"`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.lineWidth = H * 0.005; ctx.strokeStyle = 'rgba(30,16,60,0.7)'; ctx.strokeText('v' + VERSION, H * 0.024, H * 0.019);
     ctx.fillStyle = 'rgba(255,233,188,0.85)'; ctx.fillText('v' + VERSION, H * 0.024, H * 0.019);
+    const who = LINK.student ? LINK.student.name + ' · ' : '';   // the student playing (a test student for now, src/dev-students.html)
     const scroll = (x, y, w, h, fill, edge) => {
       const n = h * 0.3, path = (i) => { ctx.beginPath(); ctx.moveTo(x - n + i, y + i); ctx.lineTo(x + w + n - i, y + i); ctx.lineTo(x + w - i * 0.4, y + h / 2); ctx.lineTo(x + w + n - i, y + h - i); ctx.lineTo(x - n + i, y + h - i); ctx.lineTo(x + i * 0.4, y + h / 2); ctx.closePath(); };
       path(0); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = Math.max(2, H * 0.0028); ctx.stroke();
@@ -1150,7 +1151,7 @@ function createGame(E) {
         scroll(W / 2 - w / 2, H * 0.5, w, px * 3.4, C.parch, '#8a6a2a'); ctx.fillStyle = C.ink; ctx.fillText(t1, W / 2, H * 0.5 + px * 1.1); ctx.fillText(t2, W / 2, H * 0.5 + px * 2.35);
       } else {
         ctx.font = `700 ${H * 0.026}px "Alegreya"`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9bc';
-        ctx.fillText(`${LINK.student ? LINK.student.name + ' · ' : ''}Level ${CH.n} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
+        ctx.fillText(`${who}Level ${CH.n} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
         row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
       }
       const best = (saved.bestPct || {})[bestKey()];
@@ -1164,8 +1165,8 @@ function createGame(E) {
     }
     if (G.mode === 'play' || G.mode === 'fly') {
       // score and progress, top left
-      ctx.font = `700 ${H * 0.03}px "Texturina"`; const sw = ctx.measureText('Correct 100%').width + H * 0.05;
-      scroll(H * 0.04, H * 0.03, sw, H * 0.06, '#3a2070', '#e8c060'); ctx.fillStyle = '#ffe2a0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Correct ' + (st.tallies.some((t) => t.n) ? finalPct() + '%' : '–'), H * 0.06, H * 0.062);
+      ctx.font = `700 ${H * 0.03}px "Texturina"`; const sw = ctx.measureText(who + 'Correct 100%').width + H * 0.05;
+      scroll(H * 0.04, H * 0.03, sw, H * 0.06, '#3a2070', '#e8c060'); ctx.fillStyle = '#ffe2a0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(who + 'Correct ' + (st.tallies.some((t) => t.n) ? finalPct() + '%' : '–'), H * 0.06, H * 0.062);
       {
         // one dot per island, a row for each climb of the games (one column per game), sized for a fingertip;
         // any island already reached can be touched to go back to it

@@ -1,12 +1,12 @@
 // ================================================================ the course backend: questions in, answers and progress out
-// The backend's guide (OVERVIEW below) is the single source of truth for this connection, and every page reads it as it
-// loads, never from the browser's cache: the backend's address is the one it names. Every page then follows the backend's
-// course structure: this chapter is its level, and the climb plays only the games for the question types that level offers
+// The backend's address is BACKEND_URL, just below: change it to point this frontend at another backend (a local one while
+// developing, or the live one). The backend's guide, overview.html, says what it should be; the page never reads the guide.
+// Every page follows the backend's course structure: this chapter is its level, and the climb plays only the games for the question types that level offers
 // (stages.js). Questions always come from the backend. With a student (the test page sets window.BACKEND with the chosen test
 // student, src/dev-students.html) they are the student's, and every answer is saved. With none (the released game, or the
 // test page with no student chosen) they are for COURSE and the instrument chosen in the menu, and nothing is saved. If the
-// guide or the backend can't be reached, the title says so and there is no climb: the game never makes up its own questions. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
-//   LINK.api()            the backend's API address, read from the guide (once per page), or null
+// backend can't be reached, the title says so and there is no climb: the game never makes up its own questions. The game's side (which question goes on which island, how an answer is judged) is in realm-play.js.
+//   LINK.api()            the backend's API address (BACKEND_URL), as a promise
 //   LINK.course()         the course structure (the student's course, else COURSE): { course_id, course_name, levels }, or null
 //   LINK.courseInfo()     the course as the backend's course list gives it: { id, name, instruments: [{ id, name }] }, or null
 //   LINK.levelTypes()     the question types this chapter's level offers (the student's course, else COURSE), or null
@@ -16,33 +16,15 @@
 //   LINK.save(state, progress, answer)   one answer with the climb's checkpoint and the level's snapshot, saved in order
 //   LINK.reset()          delete the saved playthrough (learning history stays)
 // Each step is told to the page as a 'backend' event: { text, bad }.
+const BACKEND_URL = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/api/';   // ends in /api/
 const LINK = (() => {
-  const OVERVIEW = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/overview.html';
   const COURSE = COURSE_ID;   // the course a page without a student follows: ?courseid (src/chapters.js), Band 1 when absent
   const FRONTEND = 'band-adventures', STATE_VERSION = 1, FORMAT = 'band-adventures-climb';
   const B = () => window.BACKEND;
   const tell = (text, bad = false) => dispatchEvent(new CustomEvent('backend', { detail: { text, bad } }));
-  // The guide says "The backend base URL is <code>…</code>"; its endpoints are under api/ there. 'no-cache' asks the server
-  // every time (the guide is sent with a year-long cache lifetime), so a change to the guide reaches the next page load.
-  let apiP = null;
-  function api() {
-    return apiP || (apiP = (async () => {
-      try {
-        const r = await fetch(OVERVIEW, { cache: 'no-cache' });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const m = /base URL is\s*<code>\s*(https:\/\/[^<\s]+?)\/?\s*<\/code>/i.exec(await r.text());
-        if (!m) throw new Error('it names no base URL');
-        return m[1] + '/api/';
-      } catch (err) {
-        console.error('Backend guide:', err);
-        tell(`Could not read the backend's guide (${err.message}), so there are no questions to play.`, true);
-        return null;
-      }
-    })());
-  }
-  api();   // as the page loads
+  const api = () => Promise.resolve(BACKEND_URL);
   async function call(path, body) {
-    const base = await api(); if (!base) throw new Error("the backend's guide could not be read");
+    const base = await api();
     const r = await fetch(base + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
     let data = null; try { data = await r.json(); } catch (e) {}
     if (!r.ok || !data || typeof data !== 'object') { const err = new Error((data && data.error) || `HTTP ${r.status}`); err.status = r.status; throw err; }

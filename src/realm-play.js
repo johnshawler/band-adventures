@@ -109,7 +109,7 @@ function createGame(E) {
   // no fingering chart) leaves that island to the game's own. Each backend question's answer is saved with the climb (the state) and
   // the level's snapshot: one entry per island that has a backend question, in climb order; the level is complete when all are answered.
   const BK = { on: false, climb: 0, next: null, resume: null };
-  const KINDS = ['rhythm', 'play', 'write', 'read', 'terms'];   // the backend's question type for each game, in GAMES order
+  const KINDS = ['read_rhythms', 'play_notes', 'write_notes', 'read_notes', 'terms_and_symbols'];   // the backend's question type for each game, in GAMES order (Key Signatures makes its own)
   const SEQ = [null, 'finger', 'write', 'read', 'terms'];
   const TERM_ALIAS = { double_bar: 'Double bar line', breath: 'Breath mark', pickup: 'Pick-up note', da_capo_al_fine: 'D.C. al Fine' };
   const flat = (x) => String(x).toLowerCase().replace(/[^a-z]/g, '');
@@ -153,7 +153,7 @@ function createGame(E) {
   }
   function shown(g, q) {
     try {
-      if (!q || q.activity !== KINDS[g]) return null;
+      if (!q || qtype(q.activity) !== KINDS[g]) return null;   // a climb saved before the rename has the old names
       if (g === 0) return rhythmOf(q);
       if (g === 4) return termOf(q.term);
       // the backend writes sharps as Fs4; flats already come as Bb4
@@ -212,9 +212,9 @@ function createGame(E) {
     const g = gameOf(j), q = BK.on && st.bq[g] && st.bq[g][lapOf(j)], ok = st.stopRes[j];
     if (!q || ok == null) return;
     let answer;
-    if (q.activity === 'rhythm') {
+    if (qtype(q.activity) === 'read_rhythms') {
       const b = st.sub && st.sub.barOk; if (!b || b.length !== q.measures.length) return;
-      answer = { activity: 'rhythm', meter: q.meter, measures: q.measures.map((x, i) => Object.assign({ measure_item_id: x.measure_item_id, correct: b[i] }, x.tied_to_next ? { tied_to_next: true } : {})) };
+      answer = { activity: 'read_rhythms', meter: q.meter, measures: q.measures.map((x, i) => Object.assign({ measure_item_id: x.measure_item_id, correct: b[i] }, x.tied_to_next ? { tied_to_next: true } : {})) };
     } else answer = { item_id: q.item_id, outcome: ok ? 'correct' : 'wrong' };
     const ours = STAGES.map((_, k) => k).filter((k) => st.bq[gameOf(k)][lapOf(k)]), questions = ours.map((k) => (st.stopRes[k] == null ? null : !!st.stopRes[k]));
     LINK.save({ chapter: CH.n, inst: st.inst.key, ids: STAGES.map((x) => x.id), questions: st.bq, results: st.stopRes.map((r) => (r == null ? null : !!r)) },
@@ -256,6 +256,7 @@ function createGame(E) {
     WS.free = false; WS.pos.copy(restOf(0));
   }
   function begin() {
+    if (window.LEVEL_EMPTY) return;   // the level offers no question type this game has (stages.js)
     audio(); snd.gliss(['Bb3', 'D4', 'F4', 'Bb4', 'C5', 'D5', 'F5', 'Bb5'], 0.2, 0.08); snd.play('sparkle', { gain: 0.25 }, now() + 1.6); snd.gust(2.6, 0.1);
     resetJourney(); fromBackend();
     const k = startAt; startAt = 0;      // a chosen starting stage counts once; climbing again starts at the foot
@@ -1141,9 +1142,17 @@ function createGame(E) {
 
     if (G.mode === 'title') {
       strip(OPEN_LINE, TITLE, 1);
-      ctx.font = `700 ${H * 0.026}px "Alegreya"`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9bc';
-      ctx.fillText(`Level ${CH.n} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
-      row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
+      if (window.LEVEL_EMPTY) {
+        // the level offers no question type this game has (stages.js): say so on a scroll, with nothing to begin
+        const px = H * 0.03, t1 = `Level ${CH.n} has no questions this game can play yet.`, t2 = `It offers: ${window.LEVEL_EMPTY.join(', ') || 'nothing'}`;
+        ctx.font = `700 ${px}px "Alegreya"`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const w = Math.max(ctx.measureText(t1).width, ctx.measureText(t2).width) + px * 2;
+        scroll(W / 2 - w / 2, H * 0.5, w, px * 3.4, C.parch, '#8a6a2a'); ctx.fillStyle = C.ink; ctx.fillText(t1, W / 2, H * 0.5 + px * 1.1); ctx.fillText(t2, W / 2, H * 0.5 + px * 2.35);
+      } else {
+        ctx.font = `700 ${H * 0.026}px "Alegreya"`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9bc';
+        ctx.fillText(`Level ${CH.n} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
+        row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
+      }
       const best = (saved.bestPct || {})[bestKey()];
       if (best && best.some((b) => b != null)) { ctx.font = `700 ${H * 0.022}px "Alegreya"`; ctx.fillStyle = '#d8cfdf'; ctx.fillText('Best: ' + PLAYED.map((i) => `${GAMES[i].name} ${best[i] == null ? '–' : best[i] + '%'}`).join(' · '), W / 2, H * 0.665); }
       return;

@@ -9,10 +9,11 @@
 // plays, and at least eight islands (a course with one game, like Theory 1's rhythms, climbs eight).
 const STAGES_MAX = 24;
 // Which games a climb plays, as indices into GAMES. The course backend's guide (src/backend.js) is the single source of
-// truth: the chapter's level lists its question types, and the climb plays only the games for those (Key Signatures is no
-// backend type, so it is left out). The level is the test student's course's, or on a page without one this game's own
-// course's. If the backend fails or takes over 4 seconds, or the level offers none of these types, every game.
-const KIND_OF = { 'read-rhythms': 'rhythm', fingering: 'play', 'write-notes': 'write', 'read-notes': 'read', terms: 'terms' };
+// truth: the chapter's level lists its question types, and the climb plays only the games for those; types the game has no
+// game for are left out. The level is the test student's course's, or on a page without one this game's own course's. If
+// the backend fails or takes over 4 seconds, every game. If the level offers no type the game can play, window.LEVEL_EMPTY
+// lists what it does offer: the title screen says so and the climb does not start (no questions are made up).
+const KIND_OF = { 'read-rhythms': 'read_rhythms', fingering: 'play_notes', 'write-notes': 'write_notes', 'read-notes': 'read_notes', terms: 'terms_and_symbols', 'key-signatures': 'read_keysigs' };
 async function playedGames(games) {
   const all = games.map((_, i) => i);
   if (!params.has('ch')) return all;
@@ -20,6 +21,7 @@ async function playedGames(games) {
   try { types = await Promise.race([LINK.levelTypes(), new Promise((r) => setTimeout(r, 4000))]); } catch (err) { console.error('Played games:', err); }
   if (!Array.isArray(types)) return all;
   const on = all.filter((i) => types.includes(KIND_OF[games[i].key]));
+  if (!on.length) window.LEVEL_EMPTY = types.slice();
   return on.length ? on : all;
 }
 async function stagePlan(games) {

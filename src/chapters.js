@@ -162,6 +162,10 @@ const CHAPTERS = [
 const RELEASED = 12;   // chapters up to this one are on the public site (a chapter in progress sits above it until it ships)
 CHAPTERS.splice(CHAPTERS.findIndex((c) => c.n > RELEASED) >>> 0);
 // the chapters a course of `levels` levels has: one per level, at least one and at most the twelve landmarks (all twelve until the structure is known)
+// The backend's question types. Its guide renamed them (read became read_notes, and so on) and says a backend may still send
+// the old names; it takes either in requests. The game uses the new names throughout and turns an old one into its new one.
+const QTYPE = { read: 'read_notes', write: 'write_notes', play: 'play_notes', rhythm: 'read_rhythms', terms: 'terms_and_symbols' };
+const qtype = (t) => QTYPE[t] || t;
 const shownChapters = (levels) => CHAPTERS.slice(0, Math.max(1, Math.min(CHAPTERS.length, levels || CHAPTERS.length)));
 const CH = CHAPTERS.find((c) => c.n === +params.get('ch')) || CHAPTERS[0];
 

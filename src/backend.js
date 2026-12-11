@@ -73,7 +73,7 @@ const LINK = (() => {
       if (st && Number.isSafeInteger(st.saves)) saves = st.saves;
       const resume = st && st.chapter === CH.n && Array.isArray(st.results) && st.results.some((r) => r == null) && st.results.some((r) => r != null) ? st : null;
       if (p && !st) console.warn('The saved playthrough was made by another version of this game; a new climb will replace it at the first answer.', p);
-      return { student: s, course: cs, level, types: level.question_types, playthrough: p, resume };
+      return { student: s, course: cs, level, types: level.question_types.map(qtype), playthrough: p, resume };
     })());
   }
 
@@ -96,14 +96,14 @@ const LINK = (() => {
   async function levelTypes() {
     const s = await session(); if (s) return s.types;
     const cs = await structure(), lv = cs && Array.isArray(cs.levels) ? cs.levels.find((l) => l && l.level === CH.n) : null;
-    return lv && Array.isArray(lv.question_types) ? lv.question_types : null;
+    return lv && Array.isArray(lv.question_types) ? lv.question_types.map(qtype) : null;
   }
 
   async function questions(counts) {
     const body = { student_id: ctx.student_id, course_id: ctx.course_id, instrument_id: ctx.instrument_id, level: CH.n, counts };
     const data = await call('questions.php', body);
     if (!Array.isArray(data.questions)) throw new Error('The backend sent no questions.');
-    return data.questions;
+    return data.questions.map((q) => (q && q.activity ? Object.assign(q, { activity: qtype(q.activity) }) : q));
   }
 
   // Saves go one at a time, each with the revision the last one returned. When a save fails or its answer is lost, the saved

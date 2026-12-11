@@ -6,6 +6,8 @@ Band, Orchestra and Theory are courses on the course backend, and `?courseid=<id
 
 On the test page, https://johnshawler.com/adventures/test/, `?studentid=<id>` plays as that test student (their course and instrument), for example https://johnshawler.com/adventures/test/?courseid=1&studentid=3. Its Course and Student menus rewrite the address. The released page ignores `studentid`: the sandbox has no sign-in.
 
+There are two themes, picked with `?theme=` (the test page's Theme menu): Pixie, the low-poly realm (the default), and `?theme=dragon`, the clay realm with a baby dragon guide (`src/clay*.js`, `src/scene-clay.js`, `src/text3d.js`, brought over from the retired Theory game). Dragon has five clay worlds (Metronome Meadow, Tuba Volcano, Drum Lagoon, Organ Glacier, Piano Key Tower); levels 6 to 12 climb them again in the same order. Only the look changes: games, questions, scores and saved progress are the same in both.
+
 A playable game grown from the High Fantasy *Band Essentials* motion graphic. Each chapter is a climb up a landmark on a stair of floating islands, and each island holds one exercise from the course's games, in turn: Read Rhythms, Fingering Trainer, Write Notes, Read Notes and Terms & Symbols (and Key Signatures from Chapter 7), three times round. Reaching the top plays the chapter's own summit scene (the camera turns to the next chapter's landmark on the horizon; Enter skips it), then the movie's ending.
 
 ## Chapters

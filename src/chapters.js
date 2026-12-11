@@ -167,6 +167,16 @@ CHAPTERS.splice(CHAPTERS.findIndex((c) => c.n > RELEASED) >>> 0);
 const QTYPE = { read: 'read_notes', write: 'write_notes', play: 'play_notes', rhythm: 'read_rhythms', terms: 'terms_and_symbols' };
 const qtype = (t) => QTYPE[t] || t;
 const shownChapters = (levels) => CHAPTERS.slice(0, Math.max(1, Math.min(CHAPTERS.length, levels || CHAPTERS.length)));
+// The theme (?theme=, the test page's Theme menu): Pixie, the low-poly realm, or Dragon, the clay realm with the dragon guide
+// (clay.js, clay-cast.js, clay-worlds.js, scene-clay.js). Dragon has five clay worlds; level n climbs world (n - 1) % 5 under
+// that world's name, and its finish keeps the light show of the Pixie chapter it stands in for (finale.js). Only the look
+// changes: the games, questions, scores and saved progress are the same in both.
+const THEME = params.get('theme') === 'dragon' ? 'dragon' : 'pixie';
+const CLAY_WORLD_LIST = [['metronome', 'Metronome Meadow'], ['volcano', 'Tuba Volcano'], ['drums', 'Drum Lagoon'], ['organ', 'Organ Glacier'], ['piano', 'Piano Key Tower']];
+if (THEME === 'dragon') {
+  CHAPTERS.forEach((c) => { const [scene, title] = CLAY_WORLD_LIST[(c.n - 1) % 5]; c.show = c.scene; c.scene = scene; c.title = title; });
+  document.documentElement.classList.add('dragon');
+}
 const CH = CHAPTERS.find((c) => c.n === +params.get('ch')) || CHAPTERS[0];
 
 // every instrument, set up for this chapter: the unit's new notes, and the earlier units' notes for review

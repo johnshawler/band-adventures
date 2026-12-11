@@ -119,7 +119,7 @@ function createGame(E) {
   // level (Key Signatures has no backend type), one question per round. A question the game cannot show (an unknown term, a note with
   // no fingering chart) leaves that island to the game's own. Each backend question's answer is saved with the climb (the state) and
   // the level's snapshot: one entry per island that has a backend question, in climb order; the level is complete when all are answered.
-  const BK = { on: false, climb: 0, next: null, resume: null };
+  const BK = { on: false, anon: false, climb: 0, next: null, resume: null };   // anon: questions with no student (nothing is saved)
   const KINDS = ['read_rhythms', 'play_notes', 'write_notes', 'read_notes', 'terms_and_symbols'];   // the backend's question type for each game, in GAMES order (Key Signatures makes its own)
   const SEQ = [null, 'finger', 'write', 'read', 'terms'];
   const TERM_ALIAS = { double_bar: 'Double bar line', breath: 'Breath mark', pickup: 'Pick-up note', da_capo_al_fine: 'D.C. al Fine' };
@@ -202,12 +202,23 @@ function createGame(E) {
   function ask() {
     const counts = {}; KINDS.forEach((k, g) => { if (posOf(g) >= 0 && BK.types.includes(k)) counts[k] = roundsOf(g); });
     if (!Object.keys(counts).length) return Promise.resolve(null);
-    return LINK.questions(counts).catch((err) => { console.error('Backend questions:', err); LINK.tell(`The backend sent no questions (${err.message}), so this climb uses the game's own.`, true); return null; });
+    return LINK.questions(counts, +Object.keys(INST_ID).find((id) => INST_ID[id] === st.inst.key) || null).catch((err) => { console.error('Backend questions:', err); LINK.tell(`The backend sent no questions (${err.message}), so this climb uses the game's own.`, true); return null; });
   }
   // the student's own instrument, by name
   const instFor = (name, id) => INST.find((i) => i.key === INST_ID[id]) || INST.find((i) => flat(i.name) === flat(name) || flat(i.key) === flat(name)) || INST.find((i) => flat(i.name).includes(flat(name)));
-  LINK.session().then((s) => {
-    if (!s) return;
+  LINK.session().then(async (s) => {
+    if (!s) {
+      // no student: the questions still come from the backend, for this page's course (?courseid) and the chosen instrument;
+      // answers are not saved (there is no playthrough without a student)
+      // (a test student whose playthrough could not be looked up plays this way too, on their own instrument)
+      const types = await LINK.levelTypes().catch(() => null), want = window.BACKEND && window.BACKEND.student;
+      const own = want && instFor(want.instrument_name || '', want.instrument_id);
+      if (own) { st.inst = own; window.STUDENT_INST = own.key; dispatchEvent(new CustomEvent('studentinstrument', { detail: own.key })); if (G.mode === 'title') toTitle(); }
+      if (!Array.isArray(types)) return;
+      BK.on = true; BK.anon = true; BK.types = types; BK.next = ask();
+      if (!want) LINK.tell(`No student: questions from the backend for course ${COURSE_ID}, ${st.inst.name}, level ${CH.n}. Answers are not saved.`);
+      return;
+    }
     const inst = instFor(s.student.instrument_name || '', s.student.instrument_id);
     if (!inst) { LINK.tell(`The game has no ${s.student.instrument_name}, so it uses its own questions and saves nothing.`, true); return; }
     BK.on = true; BK.types = s.types;
@@ -1297,7 +1308,7 @@ function createGame(E) {
     toNext() { if (G.mode === 'play' && !st.fly) { st.events = []; st.sub = null; leaveStop(st.stop); } },
     // for checking a chapter's ending without climbing: jump to the top island and play the summit
     toSummit() { audio(); resetJourney(); st.stop = NS - 1; G.island = NS - 1; G.tau = hold(NS - 1); G.mode = 'play'; leaveStop(NS - 1); },
-    setInstrument(k) { st.inst = INST.find((i) => i.key === k) || st.inst; saved.inst = st.inst.key; persist(); toTitle(); },
+    setInstrument(k) { st.inst = INST.find((i) => i.key === k) || st.inst; saved.inst = st.inst.key; persist(); if (BK.anon) BK.next = ask(); toTitle(); },   // (questions for the new instrument)
     get inst() { return st.inst; }, setSound, get sound() { return soundOn; }, st,
   };
 }

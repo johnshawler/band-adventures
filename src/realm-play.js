@@ -1150,7 +1150,7 @@ function createGame(E) {
         scroll(W / 2 - w / 2, H * 0.5, w, px * 3.4, C.parch, '#8a6a2a'); ctx.fillStyle = C.ink; ctx.fillText(t1, W / 2, H * 0.5 + px * 1.1); ctx.fillText(t2, W / 2, H * 0.5 + px * 2.35);
       } else {
         ctx.font = `700 ${H * 0.026}px "Alegreya"`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9bc';
-        ctx.fillText(`Level ${CH.n} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
+        ctx.fillText(`${LINK.student ? LINK.student.name + ' · ' : ''}Level ${CH.n} · ${st.inst.name} · ${st.inst.review.length ? 'new notes' : 'notes'} ${freshPool().map(pretty).join(', ')}`, W / 2, H * 0.62);
         row([{ label: 'Begin', fn: begin }], H * 0.53, W / 2, 1.5);
       }
       const best = (saved.bestPct || {})[bestKey()];

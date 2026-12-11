@@ -34,9 +34,7 @@ window.BACKEND = { student: null, studentId: null, getPlan: () => null };
   });
   sel.add(new Option('Loading…', '')); csel.add(new Option('Loading…', ''));
 
-  // The sandbox sends its Access-Control-Allow-Origin header twice, which browsers refuse. Until that is fixed there, a
-  // blocked request is tried again through johnshawler.com/adventures/test/relay, which passes on its users and courses lists and nothing else.
-  const get = (url) => fetch(url).catch(() => fetch('relay?url=' + encodeURIComponent(url))).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  const get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 
   // BACKEND.ready settles once the student in the address, if any, is known
   // the game's module defines LINK after this script has run

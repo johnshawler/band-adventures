@@ -18,7 +18,7 @@
 const LINK = (() => {
   const OVERVIEW = 'https://trainer-test.thetamusic.com/ssi/tachikawa/ostest/backend/overview.html';
   const COURSE = COURSE_ID;   // the course a page without a student follows: ?courseid (src/chapters.js), Band 1 when absent
-  const FRONTEND = 'band-adventures', STATE_VERSION = 1, FORMAT = 'band-adventures-climb';
+  const FRONTEND = 'adventures', STATE_VERSION = 1, FORMAT = 'band-adventures-climb';
   const B = () => window.BACKEND;
   const tell = (text, bad = false) => dispatchEvent(new CustomEvent('backend', { detail: { text, bad } }));
   // The guide says "The backend base URL is <code>…</code>"; its endpoints are under api/ there. 'no-cache' asks the server
